@@ -1,5 +1,6 @@
 {
-  "name": "YuFA-AI",
-  "description": "Imported workspace for vincentyudhahartantoipb-ui/YuFA-AI.",
-  "requestFramePermissions": []
+  "name": "YuFA",
+  "description": "Asisten percakapan universal yang cepat, stabil, dan andal untuk tugas harian, penalaran, serta riset mendalam.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -1,0 +1,342 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profil pengguna YuFA termasuk preferensi personalisasi, tema, dan status paket.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "birthDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["Laki-laki", "Perempuan", "Lainnya", "Memilih tidak menyebutkan"],
+          "maxLength": 40
+        },
+        "personality": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "themePreference": {
+          "type": "string",
+          "enum": ["system", "light", "dark"],
+          "maxLength": 16
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["Basic", "Max", "Ultra"],
+          "maxLength": 16
+        },
+        "planExpiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp kedaluwarsa paket berbayar atau null untuk Basic."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "photoURL",
+        "nickname",
+        "birthDate",
+        "gender",
+        "personality",
+        "themePreference",
+        "plan",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatThread": {
+      "title": "ChatThread",
+      "description": "Utas percakapan pengguna yang tersimpan di Firestore.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "lastMode": {
+          "type": "string",
+          "enum": ["earth", "galaxy"],
+          "maxLength": 16
+        },
+        "lastLevel": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "title",
+        "lastMode",
+        "lastLevel",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Pesan individual dalam sub-koleksi chats/{chatId}/messages.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chatId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "assistant"],
+          "maxLength": 16
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60000
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["earth", "galaxy"],
+          "maxLength": 16
+        },
+        "level": {
+          "type": "integer"
+        },
+        "feedback": {
+          "type": "string",
+          "enum": ["none", "like", "dislike"],
+          "maxLength": 16
+        },
+        "sources": {
+          "type": "array",
+          "description": "Daftar sumber riset terverifikasi (maksimal 20 tautan)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "chatId",
+        "userId",
+        "role",
+        "content",
+        "mode",
+        "level",
+        "feedback",
+        "sources",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DailyUsage": {
+      "title": "DailyUsage",
+      "description": "Hitungan kuota harian per pengguna per level (dikelola server).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "dateKey": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "counts": {
+          "type": "object"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "dateKey", "counts", "updatedAt"]
+    },
+    "UpgradeCode": {
+      "title": "UpgradeCode",
+      "description": "Kode upgrade plan 8 karakter (hanya dapat diakses oleh server).",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 8
+        },
+        "plan": {
+          "type": "string",
+          "enum": ["Max", "Ultra"]
+        },
+        "durationDays": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["available", "used", "revoked"]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "redeemDeadline": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdBy": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "usedByUid": {
+          "type": "string"
+        },
+        "usedByEmail": {
+          "type": "string"
+        },
+        "usedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["code", "plan", "durationDays", "status", "createdBy", "createdAt"]
+    },
+    "RedeemAttempt": {
+      "title": "RedeemAttempt",
+      "description": "Catatan percobaan penukaran kode salah untuk rate limit (hanya server).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string"
+        },
+        "timestamps": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "timestamps", "updatedAt"]
+    },
+    "DeletionRequest": {
+      "title": "DeletionRequest",
+      "description": "Pengajuan penghapusan akun pengguna yang menunggu persetujuan admin (hanya server).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "nickname": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "requestedAt": { "type": "string", "format": "date-time" },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "reviewedBy": { "type": "string" }
+      },
+      "required": ["uid", "email", "status", "requestedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Dokumen profil pengguna beserta paket aktif (plan & planExpiresAt dikelola server)."
+    },
+    "/chats/{chatId}": {
+      "schema": { "$ref": "#/entities/ChatThread" },
+      "description": "Daftar riwayat percakapan milik pengguna."
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Sub-koleksi pesan di dalam setiap utas percakapan."
+    },
+    "/usage/{usageId}": {
+      "schema": { "$ref": "#/entities/DailyUsage" },
+      "description": "Statistik pemakaian harian per level per pengguna (read-only bagi pemilik, write oleh server)."
+    },
+    "/codes/{codeId}": {
+      "schema": { "$ref": "#/entities/UpgradeCode" },
+      "description": "Kode redeem paket Max/Ultra (terkunci total dari klien, hanya server)."
+    },
+    "/redeemAttempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/RedeemAttempt" },
+      "description": "Pencatat percobaan redeem gagal per pengguna (terkunci total dari klien, hanya server)."
+    },
+    "/deletionRequests/{userId}": {
+      "schema": { "$ref": "#/entities/DeletionRequest" },
+      "description": "Permintaan hapus akun pengguna menunggu ACC admin (terkunci total dari klien, hanya server)."
+    }
+  }
+}
