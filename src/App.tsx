@@ -1,4 +1,5 @@
 import { deleteUser, onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { AnimatePresence } from 'motion/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AdminModal } from './components/AdminModal';
 import { BrandLogo } from './components/BrandLogo';
@@ -11,6 +12,7 @@ import { SettingsModal, type SettingsTab } from './components/SettingsModal';
 import {
   confirmApprovedAccountDeletionApi,
   fetchServerAccount,
+  isTransientServerError,
   streamChatCompletion,
   syncProfileToServer,
 } from './lib/api';
@@ -34,6 +36,7 @@ import {
 import type {
   AiLevelId,
   AiMode,
+  AppLanguage,
   ChatMessage,
   ChatThread,
   FeedbackState,
@@ -42,6 +45,13 @@ import type {
   ThemePreference,
   UserProfile,
 } from './types';
+
+function readStoredLanguage(): AppLanguage {
+  if (typeof window === 'undefined') return 'id';
+  const saved = window.localStorage.getItem('yufa_language');
+  if (saved === 'en' || saved === 'zh' || saved === 'id') return saved;
+  return 'id';
+}
 
 function applyThemePreference(pref: ThemePreference) {
   const root = document.documentElement;
@@ -83,11 +93,20 @@ export default function App() {
   const [chatError, setChatError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  // Modals & Mobile Drawer
+  // Modals, Language & Mobile Drawer
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [settingsModalTab, setSettingsModalTab] = useState<SettingsTab | null>(null);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [legalDoc, setLegalDoc] = useState<LegalDocType | null>(null);
+  const [language, setLanguage] = useState<AppLanguage>(readStoredLanguage);
+  const [sessionSeed, setSessionSeed] = useState<number>(() => Date.now());
+
+  const handleChangeLanguage = useCallback((nextLang: AppLanguage) => {
+    setLanguage(nextLang);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('yufa_language', nextLang);
+    }
+  }, []);
 
   // System theme synchronization
   useEffect(() => {
@@ -114,9 +133,28 @@ export default function App() {
         return 1;
       });
     } catch (err) {
-      console.error('Failed to fetch server status:', err);
+      if (isTransientServerError(err)) {
+        // Server is restarting or warming up; retry quietly on next sync/action
+        return;
+      }
+      console.warn('Failed to refresh server status:', err);
     }
   }, []);
+
+  // Re-sync account plan/quota/admin status when returning to the tab
+  useEffect(() => {
+    const handleSync = () => {
+      if (document.visibilityState === 'visible' && auth.currentUser) {
+        void refreshServerStatus();
+      }
+    };
+    window.addEventListener('focus', handleSync);
+    document.addEventListener('visibilitychange', handleSync);
+    return () => {
+      window.removeEventListener('focus', handleSync);
+      document.removeEventListener('visibilitychange', handleSync);
+    };
+  }, [refreshServerStatus]);
 
   // Firebase Auth listener
   useEffect(() => {
@@ -136,6 +174,7 @@ export default function App() {
       }
 
       setProfileLoading(true);
+      setSessionSeed((prev) => prev + 1);
       try {
         const [prof, srv] = await Promise.all([
           getUserProfileDoc(user.uid),
@@ -152,8 +191,11 @@ export default function App() {
           }).catch(() => undefined);
         }
       } catch (err) {
-        console.error('Initialization error:', err);
-        setAuthError('Gagal memuat profil pengguna. Silakan coba muat ulang.');
+        if (!isTransientServerError(err)) {
+          console.warn('Initialization error:', err);
+        }
+        const detail = err instanceof Error ? err.message : String(err);
+        setAuthError(`Gagal memuat profil pengguna (${detail}). Silakan coba muat ulang.`);
       } finally {
         setProfileLoading(false);
         setAuthReady(true);
@@ -188,14 +230,20 @@ export default function App() {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
+      const code = typeof (err as { code?: unknown })?.code === 'string' ? (err as { code: string }).code : '';
       const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes('popup-closed-by-user')) return;
-      if (msg.includes('unauthorized-domain')) {
+      if (code.includes('popup-closed-by-user') || msg.includes('popup-closed-by-user')) return;
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      if (code.includes('unauthorized-domain') || msg.includes('unauthorized-domain')) {
         setAuthError(
-          'Domain ini belum diotorisasi untuk Masuk dengan Google. Tambahkan domain di Firebase Console > Authentication > Settings > Authorized domains.'
+          `Domain "${host}" belum diotorisasi untuk Masuk dengan Google. Tambahkan domain tersebut di Firebase Console > Authentication > Settings > Authorized domains.`
+        );
+      } else if (code.includes('popup-blocked') || msg.includes('popup-blocked')) {
+        setAuthError(
+          'Popup login diblokir oleh browser. Izinkan popup untuk situs ini atau buka aplikasi di tab browser baru lalu coba lagi.'
         );
       } else {
-        setAuthError('Gagal masuk dengan Google. Silakan coba lagi.');
+        setAuthError(`Gagal masuk dengan Google (${code || msg}). Silakan coba lagi.`);
       }
     }
   };
@@ -302,6 +350,7 @@ export default function App() {
     setChatError(null);
     setTempMessages([]);
     setActiveChatId(null);
+    setSessionSeed((prev) => prev + 1);
   };
 
   const handleSelectChat = (chatId: string) => {
@@ -340,6 +389,7 @@ export default function App() {
           messages: params.historyForModel,
           mode: selectedMode,
           level: selectedLevel,
+          language,
           profileHint: {
             nickname: userProfile.nickname,
             birthDate: userProfile.birthDate,
@@ -356,6 +406,8 @@ export default function App() {
             setStreamingSources(sources);
             if (usageToday) {
               setServerStatus((prev) => (prev ? { ...prev, usageToday } : prev));
+            } else {
+              void refreshServerStatus();
             }
             if (accumulated.trim()) {
               await params.onFinishSuccess(accumulated, finalSources);
@@ -363,6 +415,7 @@ export default function App() {
           },
           onError: (msg) => {
             setChatError(msg);
+            void refreshServerStatus();
           },
         },
         controller.signal
@@ -642,6 +695,8 @@ export default function App() {
         photoURL={userProfile.photoURL}
         plan={effectivePlan}
         isAdmin={Boolean(serverStatus?.isAdmin)}
+        language={language}
+        onChangeLanguage={handleChangeLanguage}
         onOpenSettings={() => {
           void refreshServerStatus();
           setSettingsModalTab('plan');
@@ -655,6 +710,8 @@ export default function App() {
       <ChatWorkspace
         nickname={userProfile.nickname}
         plan={effectivePlan}
+        language={language}
+        sessionSeed={sessionSeed}
         usageToday={effectiveUsage}
         limits={effectiveLimits}
         selectedMode={selectedMode}
@@ -684,30 +741,38 @@ export default function App() {
         }}
       />
 
-      {settingsModalTab && serverStatus && (
-        <SettingsModal
-          initialTab={settingsModalTab}
-          userProfile={userProfile}
-          googlePhotoURL={firebaseUser.photoURL ?? ''}
-          serverStatus={serverStatus}
-          onClose={() => setSettingsModalTab(null)}
-          onRefreshServerStatus={refreshServerStatus}
-          onUpdateProfile={handleUpdateProfile}
-          onOpenLegal={(docType) => setLegalDoc(docType)}
-          onLogout={handleLogout}
-          onExecuteDeleteAccount={handleExecuteDeleteAccount}
-        />
-      )}
+      <AnimatePresence>
+        {settingsModalTab && serverStatus && (
+          <SettingsModal
+            key="settings-modal"
+            initialTab={settingsModalTab}
+            language={language}
+            userProfile={userProfile}
+            googlePhotoURL={firebaseUser.photoURL ?? ''}
+            serverStatus={serverStatus}
+            onClose={() => setSettingsModalTab(null)}
+            onRefreshServerStatus={refreshServerStatus}
+            onUpdateProfile={handleUpdateProfile}
+            onOpenLegal={(docType) => setLegalDoc(docType)}
+            onLogout={handleLogout}
+            onExecuteDeleteAccount={handleExecuteDeleteAccount}
+          />
+        )}
 
-      {adminModalOpen && serverStatus?.isAdmin && (
-        <AdminModal
-          storageMode={serverStatus.storageMode}
-          onClose={() => setAdminModalOpen(false)}
-          onRefreshServerStatus={refreshServerStatus}
-        />
-      )}
+        {adminModalOpen && serverStatus?.isAdmin && (
+          <AdminModal
+            key="admin-modal"
+            storageMode={serverStatus.storageMode}
+            adminEmail={serverStatus.email}
+            firestoreProjectId={serverStatus.firestoreProjectId}
+            firestoreDatabaseId={serverStatus.firestoreDatabaseId}
+            onClose={() => setAdminModalOpen(false)}
+            onRefreshServerStatus={refreshServerStatus}
+          />
+        )}
 
-      {legalDoc && <LegalModal docType={legalDoc} onClose={() => setLegalDoc(null)} />}
+        {legalDoc && <LegalModal key="legal-modal" docType={legalDoc} onClose={() => setLegalDoc(null)} />}
+      </AnimatePresence>
     </div>
   );
 }

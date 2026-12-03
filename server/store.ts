@@ -56,8 +56,13 @@ interface LocalStoreSchema {
 }
 
 const LOCAL_STORE_PATH = path.resolve(process.cwd(), '.yufa-server-data.json');
-let useLocalFallback = false;
+let localFallbackUntilMs = 0;
 let fallbackWarned = false;
+const FALLBACK_COOLDOWN_MS = 30 * 1000;
+
+function isLocalFallbackActive(): boolean {
+  return Date.now() < localFallbackUntilMs;
+}
 
 // Simple async mutex to keep file fallback atomic
 let mutexChain: Promise<unknown> = Promise.resolve();
@@ -81,7 +86,7 @@ function isFirestorePermissionOrCredError(err: unknown): boolean {
 }
 
 function markFallback(err: unknown) {
-  useLocalFallback = true;
+  localFallbackUntilMs = Date.now() + FALLBACK_COOLDOWN_MS;
   if (!fallbackWarned) {
     fallbackWarned = true;
     const msg = err instanceof Error ? err.message : String(err);
@@ -153,7 +158,7 @@ function toIsoOrNull(val: unknown): string | null {
 }
 
 export function getStorageMode(): 'firestore' | 'local-fallback' {
-  return useLocalFallback ? 'local-fallback' : 'firestore';
+  return isLocalFallbackActive() ? 'local-fallback' : 'firestore';
 }
 
 export async function getAndNormalizeUserState(
@@ -161,7 +166,7 @@ export async function getAndNormalizeUserState(
   email: string
 ): Promise<ServerUserRecord> {
   const now = Date.now();
-  if (!useLocalFallback) {
+  if (!isLocalFallbackActive()) {
     try {
       const db = getAdminFirestore();
       const userRef = db.collection('users').doc(uid);
@@ -196,9 +201,13 @@ export async function getAndNormalizeUserState(
         }
       }
 
+      if (email && !d.email) {
+        await userRef.update({ email }).catch(() => undefined);
+      }
+
       return {
         uid,
-        email: typeof d.email === 'string' ? d.email : email,
+        email: typeof d.email === 'string' && d.email ? d.email : email,
         nickname: typeof d.nickname === 'string' ? d.nickname : '',
         birthDate: typeof d.birthDate === 'string' ? d.birthDate : '',
         gender: typeof d.gender === 'string' ? d.gender : '',
@@ -260,14 +269,37 @@ export async function syncUserProfileMetadata(
   email: string,
   profile: { nickname: string; birthDate: string; gender: string; personality: string }
 ): Promise<void> {
-  if (!useLocalFallback) {
+  if (!isLocalFallbackActive()) {
     try {
       const db = getAdminFirestore();
       const userRef = db.collection('users').doc(uid);
       const snap = await userRef.get();
       if (snap.exists) {
-        return; // Client Firestore already holds authoritative profile fields
+        const existingData = snap.data() ?? {};
+        const patch: Record<string, unknown> = {};
+        if (email && !existingData.email) patch.email = email;
+        if (profile.nickname && !existingData.nickname) patch.nickname = profile.nickname;
+        if (Object.keys(patch).length > 0) {
+          patch.updatedAt = FieldValue.serverTimestamp();
+          await userRef.update(patch);
+        }
+        return;
       }
+      await userRef.set(
+        {
+          uid,
+          email,
+          nickname: profile.nickname,
+          birthDate: profile.birthDate,
+          gender: profile.gender,
+          personality: profile.personality,
+          plan: 'Basic',
+          planExpiresAt: null,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+      return;
     } catch (err) {
       if (!isFirestorePermissionOrCredError(err)) throw err;
       markFallback(err);
@@ -304,7 +336,7 @@ export async function getUsageToday(uid: string): Promise<UsageCounts> {
   const dateKey = getJakartaDateKey();
   const usageId = `${uid}_${dateKey}`;
 
-  if (!useLocalFallback) {
+  if (!isLocalFallbackActive()) {
     try {
       const db = getAdminFirestore();
       const snap = await db.collection('usage').doc(usageId).get();
@@ -336,7 +368,7 @@ export async function incrementUsage(uid: string, level: AiLevelId): Promise<Usa
   const usageId = `${uid}_${dateKey}`;
   const key = String(level) as keyof UsageCounts;
 
-  if (!useLocalFallback) {
+  if (!isLocalFallbackActive()) {
     try {
       const db = getAdminFirestore();
       const ref = db.collection('usage').doc(usageId);
@@ -384,7 +416,7 @@ export async function incrementUsage(uid: string, level: AiLevelId): Promise<Usa
 }
 
 export async function cancelOwnPlan(uid: string): Promise<void> {
-  if (!useLocalFallback) {
+  if (!isLocalFallbackActive()) {
     try {
       const db = getAdminFirestore();
       await db.collection('users').doc(uid).set(
@@ -440,7 +472,7 @@ export async function redeemUpgradeCode(
   const now = Date.now();
   const cutoff = now - SERVER_CONFIG.REDEEM.windowMs;
 
-  if (!useLocalFallback) {
+  if (!isLocalFallbackActive()) {
     try {
       const db = getAdminFirestore();
       const attemptRef = db.collection('redeemAttempts').doc(uid);
@@ -528,6 +560,8 @@ export async function redeemUpgradeCode(
         tx.set(
           userRef,
           {
+            uid,
+            ...(email ? { email } : {}),
             plan,
             planExpiresAt: Timestamp.fromDate(expiresAt),
             updatedAt: FieldValue.serverTimestamp(),
@@ -674,7 +708,7 @@ export async function adminGenerateCodes(params: {
   const created: UpgradeCodeRecord[] = [];
   const deadlineDate = params.redeemDeadline ? new Date(params.redeemDeadline) : null;
 
-  if (!useLocalFallback) {
+  if (!isLocalFallbackActive()) {
     try {
       const db = getAdminFirestore();
       const batch = db.batch();
@@ -750,33 +784,35 @@ export async function adminListCodes(filters: {
 }): Promise<UpgradeCodeRecord[]> {
   let rows: UpgradeCodeRecord[] = [];
 
-  if (!useLocalFallback) {
+  if (!isLocalFallbackActive()) {
     try {
       const db = getAdminFirestore();
-      const snap = await db.collection('codes').orderBy('createdAt', 'desc').limit(500).get();
-      rows = snap.docs.map((doc) => {
-        const d = doc.data();
-        return {
-          code: String(d.code ?? doc.id),
-          plan: d.plan === 'Ultra' ? 'Ultra' : 'Max',
-          durationDays: Number(d.durationDays ?? 30),
-          status: (d.status === 'used' || d.status === 'revoked' ? d.status : 'available') as CodeStatus,
-          note: typeof d.note === 'string' ? d.note : '',
-          redeemDeadline: toIsoOrNull(d.redeemDeadline),
-          createdBy: typeof d.createdBy === 'string' ? d.createdBy : '',
-          createdAt: toIsoOrNull(d.createdAt) ?? new Date().toISOString(),
-          usedByUid: typeof d.usedByUid === 'string' ? d.usedByUid : null,
-          usedByEmail: typeof d.usedByEmail === 'string' ? d.usedByEmail : null,
-          usedAt: toIsoOrNull(d.usedAt),
-        };
-      });
+      const snap = await db.collection('codes').get();
+      rows = snap.docs
+        .map((doc) => {
+          const d = doc.data();
+          return {
+            code: String(d.code ?? doc.id),
+            plan: (d.plan === 'Ultra' ? 'Ultra' : 'Max') as 'Max' | 'Ultra',
+            durationDays: Number(d.durationDays ?? 30),
+            status: (d.status === 'used' || d.status === 'revoked' ? d.status : 'available') as CodeStatus,
+            note: typeof d.note === 'string' ? d.note : '',
+            redeemDeadline: toIsoOrNull(d.redeemDeadline),
+            createdBy: typeof d.createdBy === 'string' ? d.createdBy : '',
+            createdAt: toIsoOrNull(d.createdAt) ?? toIsoOrNull(d.usedAt) ?? new Date(0).toISOString(),
+            usedByUid: typeof d.usedByUid === 'string' ? d.usedByUid : null,
+            usedByEmail: typeof d.usedByEmail === 'string' ? d.usedByEmail : null,
+            usedAt: toIsoOrNull(d.usedAt),
+          };
+        })
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     } catch (err) {
       if (!isFirestorePermissionOrCredError(err)) throw err;
       markFallback(err);
     }
   }
 
-  if (useLocalFallback) {
+  if (isLocalFallbackActive()) {
     const store = readLocalStore();
     rows = Object.values(store.codes).sort(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
@@ -804,7 +840,7 @@ export async function adminUpdateCodeStatus(
 ): Promise<UpgradeCodeRecord | null> {
   const normalized = code.trim().toUpperCase();
 
-  if (!useLocalFallback) {
+  if (!isLocalFallbackActive()) {
     try {
       const db = getAdminFirestore();
       const ref = db.collection('codes').doc(normalized);
@@ -856,28 +892,49 @@ export async function adminUpdateCodeStatus(
 
 export async function adminSearchUsersByEmail(emailQuery: string): Promise<ServerUserRecord[]> {
   const q = emailQuery.trim().toLowerCase();
-  if (!q) return [];
+  const now = Date.now();
+  const planWeight: Record<PlanType, number> = { Ultra: 3, Max: 2, Basic: 1 };
 
-  if (!useLocalFallback) {
+  const normalizeAndSort = (list: ServerUserRecord[]): ServerUserRecord[] =>
+    list
+      .map((u) => {
+        if (u.plan !== 'Basic' && u.planExpiresAt) {
+          const expMs = new Date(u.planExpiresAt).getTime();
+          if (Number.isFinite(expMs) && expMs <= now) {
+            return { ...u, plan: 'Basic' as PlanType, planExpiresAt: null };
+          }
+        }
+        return u;
+      })
+      .filter((u) => {
+        if (!q) return true;
+        return u.email.toLowerCase().includes(q) || u.nickname.toLowerCase().includes(q);
+      })
+      .sort((a, b) => {
+        const diff = planWeight[b.plan] - planWeight[a.plan];
+        if (diff !== 0) return diff;
+        return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+      });
+
+  if (!isLocalFallbackActive()) {
     try {
       const db = getAdminFirestore();
-      const snap = await db.collection('users').limit(300).get();
-      return snap.docs
-        .map((doc) => {
-          const d = doc.data();
-          return {
-            uid: String(d.uid ?? doc.id),
-            email: typeof d.email === 'string' ? d.email : '',
-            nickname: typeof d.nickname === 'string' ? d.nickname : '',
-            birthDate: typeof d.birthDate === 'string' ? d.birthDate : '',
-            gender: typeof d.gender === 'string' ? d.gender : '',
-            personality: typeof d.personality === 'string' ? d.personality : '',
-            plan: (d.plan === 'Max' || d.plan === 'Ultra' ? d.plan : 'Basic') as PlanType,
-            planExpiresAt: toIsoOrNull(d.planExpiresAt),
-            updatedAt: toIsoOrNull(d.updatedAt) ?? new Date().toISOString(),
-          };
-        })
-        .filter((u) => u.email.toLowerCase().includes(q));
+      const snap = await db.collection('users').limit(1000).get();
+      const all = snap.docs.map((doc) => {
+        const d = doc.data();
+        return {
+          uid: String(d.uid ?? doc.id),
+          email: typeof d.email === 'string' ? d.email : '',
+          nickname: typeof d.nickname === 'string' ? d.nickname : '',
+          birthDate: typeof d.birthDate === 'string' ? d.birthDate : '',
+          gender: typeof d.gender === 'string' ? d.gender : '',
+          personality: typeof d.personality === 'string' ? d.personality : '',
+          plan: (d.plan === 'Max' || d.plan === 'Ultra' ? d.plan : 'Basic') as PlanType,
+          planExpiresAt: toIsoOrNull(d.planExpiresAt),
+          updatedAt: toIsoOrNull(d.updatedAt) ?? new Date(0).toISOString(),
+        };
+      });
+      return normalizeAndSort(all);
     } catch (err) {
       if (!isFirestorePermissionOrCredError(err)) throw err;
       markFallback(err);
@@ -885,7 +942,7 @@ export async function adminSearchUsersByEmail(emailQuery: string): Promise<Serve
   }
 
   const store = readLocalStore();
-  return Object.values(store.users).filter((u) => u.email.toLowerCase().includes(q));
+  return normalizeAndSort(Object.values(store.users));
 }
 
 export async function adminExtendUserPlan(
@@ -895,7 +952,7 @@ export async function adminExtendUserPlan(
 ): Promise<ServerUserRecord | null> {
   const now = Date.now();
 
-  if (!useLocalFallback) {
+  if (!isLocalFallbackActive()) {
     try {
       const db = getAdminFirestore();
       const ref = db.collection('users').doc(uid);
@@ -956,7 +1013,7 @@ export async function adminExtendUserPlan(
 }
 
 export async function adminCancelUserPlan(uid: string): Promise<ServerUserRecord | null> {
-  if (!useLocalFallback) {
+  if (!isLocalFallbackActive()) {
     try {
       const db = getAdminFirestore();
       const ref = db.collection('users').doc(uid);
@@ -1001,7 +1058,7 @@ export async function adminCancelUserPlan(uid: string): Promise<ServerUserRecord
 // === Account Deletion Requests (requires Admin ACC) ===
 
 export async function getUserDeletionRequest(uid: string): Promise<DeletionRequestRecord | null> {
-  if (!useLocalFallback) {
+  if (!isLocalFallbackActive()) {
     try {
       const db = getAdminFirestore();
       const snap = await db.collection('deletionRequests').doc(uid).get();
@@ -1051,7 +1108,7 @@ export async function submitAccountDeletionRequest(
     reviewedBy: null,
   };
 
-  if (!useLocalFallback) {
+  if (!isLocalFallbackActive()) {
     try {
       const db = getAdminFirestore();
       await db.collection('deletionRequests').doc(uid).set({
@@ -1079,7 +1136,7 @@ export async function submitAccountDeletionRequest(
 }
 
 export async function cancelAccountDeletionRequest(uid: string): Promise<void> {
-  if (!useLocalFallback) {
+  if (!isLocalFallbackActive()) {
     try {
       const db = getAdminFirestore();
       await db.collection('deletionRequests').doc(uid).delete();
@@ -1100,7 +1157,7 @@ export async function cancelAccountDeletionRequest(uid: string): Promise<void> {
 export async function adminListDeletionRequests(): Promise<DeletionRequestRecord[]> {
   let rows: DeletionRequestRecord[] = [];
 
-  if (!useLocalFallback) {
+  if (!isLocalFallbackActive()) {
     try {
       const db = getAdminFirestore();
       const snap = await db.collection('deletionRequests').limit(200).get();
@@ -1124,7 +1181,7 @@ export async function adminListDeletionRequests(): Promise<DeletionRequestRecord
     }
   }
 
-  if (useLocalFallback) {
+  if (isLocalFallbackActive()) {
     const store = readLocalStore();
     rows = Object.values(store.deletionRequests);
   }
@@ -1146,7 +1203,7 @@ export async function adminReviewDeletionRequest(
   decision: 'approved' | 'rejected',
   adminEmail: string
 ): Promise<DeletionRequestRecord | null> {
-  if (!useLocalFallback) {
+  if (!isLocalFallbackActive()) {
     try {
       const db = getAdminFirestore();
       const ref = db.collection('deletionRequests').doc(uid);
@@ -1197,7 +1254,7 @@ export async function executeApprovedAccountDeletion(
     };
   }
 
-  if (!useLocalFallback) {
+  if (!isLocalFallbackActive()) {
     try {
       const db = getAdminFirestore();
       await db.collection('deletionRequests').doc(uid).delete();

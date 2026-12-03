@@ -10,7 +10,7 @@ import {
   type ChatTurnMessage,
 } from './server/ai.ts';
 import { SERVER_CONFIG, type AiLevelId, type AiMode } from './server/config.ts';
-import { verifyFirebaseIdToken } from './server/firebaseAdmin.ts';
+import { loadFirebaseAppletConfig, verifyFirebaseIdToken } from './server/firebaseAdmin.ts';
 import {
   adminCancelUserPlan,
   adminExtendUserPlan,
@@ -47,8 +47,9 @@ function getAdminEmailSet(): Set<string> {
   const raw = process.env.ADMIN_EMAILS ?? '';
   return new Set(
     raw
-      .split(',')
-      .map((s) => s.trim().toLowerCase())
+      .replace(/^['"]|['"]$/g, '')
+      .split(/[,;\s]+/)
+      .map((s) => s.trim().replace(/^['"]|['"]$/g, '').toLowerCase())
       .filter(Boolean)
   );
 }
@@ -124,6 +125,11 @@ async function startServer() {
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '1mb' }));
 
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    next();
+  });
+
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
   });
@@ -138,6 +144,7 @@ async function startServer() {
         authUser.isAdmin ? Promise.resolve(null) : getUserDeletionRequest(authUser.uid),
       ]);
       const limits = SERVER_CONFIG.QUOTA_TABLE[userState.plan];
+      const fbCfg = authUser.isAdmin ? loadFirebaseAppletConfig() : null;
 
       res.json({
         uid: authUser.uid,
@@ -150,6 +157,8 @@ async function startServer() {
         resetAtIso: getNextJakartaMidnightIso(),
         timezone: SERVER_CONFIG.TIMEZONE,
         storageMode: authUser.isAdmin ? getStorageMode() : undefined,
+        firestoreProjectId: fbCfg?.projectId,
+        firestoreDatabaseId: fbCfg?.firestoreDatabaseId,
         deletionRequest,
       });
     } catch (err) {
@@ -195,8 +204,14 @@ async function startServer() {
       messages?: unknown;
       mode?: unknown;
       level?: unknown;
+      language?: unknown;
       profileHint?: { nickname?: unknown; birthDate?: unknown; personality?: unknown };
     };
+
+    const language =
+      body.language === 'en' || body.language === 'zh' || body.language === 'id'
+        ? body.language
+        : 'id';
 
     const mode: AiMode | null =
       body.mode === 'earth' || body.mode === 'galaxy' ? body.mode : null;
@@ -288,6 +303,7 @@ async function startServer() {
         personality,
         mode,
         level,
+        language,
       });
 
       // Set SSE headers
@@ -297,8 +313,15 @@ async function startServer() {
       res.setHeader('X-Accel-Buffering', 'no');
       res.flushHeaders?.();
 
-      const sendEvent = (payload: Record<string, unknown>) => {
+      let clientDisconnected = false;
+      res.on('close', () => {
         if (!res.writableEnded) {
+          clientDisconnected = true;
+        }
+      });
+
+      const sendEvent = (payload: Record<string, unknown>) => {
+        if (!clientDisconnected && !res.destroyed && !res.writableEnded) {
           res.write(`data: ${JSON.stringify(payload)}\n\n`);
         }
       };
@@ -316,7 +339,7 @@ async function startServer() {
           },
         });
 
-        if (req.destroyed || res.writableEnded) {
+        if (clientDisconnected || res.destroyed || res.writableEnded) {
           return;
         }
 
@@ -350,7 +373,9 @@ async function startServer() {
           ? 'Maaf, YuFA Galaxy 1.2 sedang mengalami gangguan sementara. Kuota Anda tidak terpotong, silakan coba kembali beberapa saat lagi.'
           : 'Maaf, layanan sedang sibuk atau mengalami gangguan sementara. Kuota Anda tidak terpotong, silakan coba lagi.';
         sendEvent({ type: 'error', message: friendly });
-        res.end();
+        if (!res.writableEnded) {
+          res.end();
+        }
       }
     } catch (err) {
       console.error('[/api/chat preflight error]', err);
@@ -685,6 +710,11 @@ async function startServer() {
       }
     }
   );
+
+  // Ensure unmatched /api/* routes always return JSON instead of SPA HTML
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'Endpoint API tidak ditemukan.' });
+  });
 
   // Vite middleware in dev, static serving in production
   if (process.env.NODE_ENV !== 'production') {

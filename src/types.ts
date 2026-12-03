@@ -2,6 +2,7 @@ export type PlanType = 'Basic' | 'Max' | 'Ultra';
 export type AiMode = 'earth' | 'galaxy';
 export type AiLevelId = 1 | 2 | 3 | 4 | 5;
 export type ThemePreference = 'system' | 'light' | 'dark';
+export type AppLanguage = 'id' | 'en' | 'zh';
 export type FeedbackState = 'none' | 'like' | 'dislike';
 export type DeletionRequestStatus = 'pending' | 'approved' | 'rejected';
 
@@ -46,6 +47,8 @@ export interface ServerAccountStatus {
   resetAtIso: string;
   timezone: string;
   storageMode?: 'firestore' | 'local-fallback';
+  firestoreProjectId?: string;
+  firestoreDatabaseId?: string;
   deletionRequest?: DeletionRequestRecord | null;
 }
 
@@ -93,4 +96,5 @@ export interface AdminUserSummary {
   nickname: string;
   plan: PlanType;
   planExpiresAt: string | null;
+  updatedAt?: string;
 }

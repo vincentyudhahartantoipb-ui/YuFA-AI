@@ -25,17 +25,21 @@ import {
 } from '../lib/api';
 import type {
   AiLevelId,
+  AppLanguage,
   ServerAccountStatus,
   ThemePreference,
   UsageCounts,
   UserProfile,
 } from '../types';
 import type { LegalDocType } from './LegalModal';
+import { PlanEmblem } from './PlanEmblem';
+import { UI_COPY } from '../lib/i18n';
 
 export type SettingsTab = 'plan' | 'upgrade' | 'profile' | 'appearance';
 
 interface SettingsModalProps {
   initialTab?: SettingsTab;
+  language: AppLanguage;
   userProfile: UserProfile;
   googlePhotoURL: string;
   serverStatus: ServerAccountStatus;
@@ -56,6 +60,7 @@ interface SettingsModalProps {
 
 export function SettingsModal({
   initialTab = 'plan',
+  language,
   userProfile,
   googlePhotoURL,
   serverStatus,
@@ -67,6 +72,8 @@ export function SettingsModal({
   onExecuteDeleteAccount,
 }: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
+  const t = UI_COPY[language].settings;
+  const levelCopies = UI_COPY[language].modeSelector.levels;
 
   // Upgrade code state
   const [codeInput, setCodeInput] = useState('');
@@ -229,36 +236,36 @@ export function SettingsModal({
   };
 
   const tabs: Array<{ id: SettingsTab; label: string }> = [
-    { id: 'plan', label: 'Paket & Kuota' },
-    { id: 'upgrade', label: 'Upgrade Plan' },
-    { id: 'profile', label: 'Profil' },
-    { id: 'appearance', label: 'Tampilan & Akun' },
+    { id: 'plan', label: t.tabs.plan },
+    { id: 'upgrade', label: t.tabs.upgrade },
+    { id: 'profile', label: t.tabs.profile },
+    { id: 'appearance', label: t.tabs.appearance },
   ];
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-sm p-3 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 backdrop-blur-sm p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-title"
     >
       <motion.div
-        initial={{ opacity: 0, y: 12, scale: 0.98 }}
+        initial={{ opacity: 0, y: 8, scale: 0.985 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 8, scale: 0.98 }}
-        transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-        className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+        exit={{ opacity: 0, y: 6, scale: 0.985 }}
+        transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
+        className="yufa-liquid-glass w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl overflow-hidden"
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200/70 dark:border-slate-800/70">
           <h2 id="settings-title" className="text-base font-bold text-slate-900 dark:text-slate-100">
-            Pengaturan
+            {t.title}
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Tutup pengaturan"
-            className="yufa-press min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            className="yufa-press min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-200/60 dark:hover:bg-slate-800/60 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -292,21 +299,26 @@ export function SettingsModal({
           {activeTab === 'plan' && (
             <div className="space-y-5">
               {/* Current Plan Summary */}
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-4 sm:p-5 space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400">Paket Aktif</div>
-                    <div className="text-xl font-bold text-blue-600 dark:text-blue-400">
-                      {serverStatus.plan}
-                    </div>
-                    {serverStatus.plan !== 'Basic' && (
-                      <div className="text-xs text-slate-600 dark:text-slate-300 mt-1">
-                        Berakhir pada:{' '}
-                        <span className="font-mono tabular-nums">
-                          {formatJakartaDateTime(serverStatus.planExpiresAt)}
-                        </span>
+              <div className="yufa-liquid-card rounded-2xl border border-slate-200/80 dark:border-slate-800/80 p-4 sm:p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3.5">
+                    <PlanEmblem plan={serverStatus.plan} size="lg" />
+                    <div>
+                      <div className="text-xs text-slate-500 dark:text-slate-400">
+                        {t.activePlanLabel}
                       </div>
-                    )}
+                      <div className="text-xl font-bold text-blue-600 dark:text-blue-400">
+                        {serverStatus.plan}
+                      </div>
+                      {serverStatus.plan !== 'Basic' && (
+                        <div className="text-xs text-slate-600 dark:text-slate-300 mt-1">
+                          {t.expiresLabel}{' '}
+                          <span className="font-mono tabular-nums">
+                            {formatJakartaDateTime(serverStatus.planExpiresAt)}
+                          </span>
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -315,7 +327,7 @@ export function SettingsModal({
                       onClick={() => setActiveTab('upgrade')}
                       className="yufa-press min-h-[40px] px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-medium cursor-pointer"
                     >
-                      Upgrade Plan
+                      {t.upgradeBtn}
                     </button>
 
                     {serverStatus.plan !== 'Basic' && !confirmCancelPlan && (
@@ -324,7 +336,7 @@ export function SettingsModal({
                         onClick={() => setConfirmCancelPlan(true)}
                         className="yufa-press min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                       >
-                        Batalkan Plan
+                        {t.cancelPlanBtn}
                       </button>
                     )}
                   </div>
@@ -361,45 +373,45 @@ export function SettingsModal({
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    Sisa Chat Hari Ini per Level
+                    {t.quotaTitle}
                   </h3>
                   <span className="text-xs text-slate-500 dark:text-slate-400">
-                    Reset harian pukul 00:00 WIB
+                    {t.quotaReset}
                   </span>
                 </div>
 
-                <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                <div className="divide-y divide-slate-200/80 dark:divide-slate-800/80 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 overflow-hidden">
                   {AI_LEVELS.map((lvl) => {
                     const limit = serverStatus.limits[lvl.id as AiLevelId];
                     const used = serverStatus.usageToday[String(lvl.id) as keyof UsageCounts] ?? 0;
                     const locked = limit === 0;
                     const remaining = limit === null ? null : Math.max(0, limit - used);
+                    const lvlName = levelCopies[lvl.id].name;
 
                     return (
                       <div
                         key={lvl.id}
-                        className="flex items-center justify-between gap-3 px-4 py-3 bg-white dark:bg-slate-950/40"
+                        className="flex items-center justify-between gap-3 px-4 py-3 bg-white/65 dark:bg-slate-950/35"
                       >
                         <div>
                           <div className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100">
-                            {lvl.id}. {lvl.name}
+                            {lvl.id}. {lvlName}
                           </div>
                           <div className="text-xs text-slate-500 dark:text-slate-400">
-                            {lvl.mode === 'galaxy' ? 'YuFA Galaxy 1.2' : 'YuFA Earth 1.0'} · Paket{' '}
-                            {lvl.minPlan}
+                            YuFA {lvl.mode === 'galaxy' ? 'Galaxy 1.2' : 'Earth 1.0'} · {lvl.minPlan}
                           </div>
                         </div>
 
                         <div className="text-right font-mono tabular-nums text-xs sm:text-sm">
                           {locked ? (
-                            <span className="text-slate-400 dark:text-slate-500">Terkunci</span>
-                          ) : remaining === null ? (
+                            <span className="text-slate-400 dark:text-slate-500">{t.locked}</span>
+                          ) : remaining === null || limit === null ? (
                             <span className="text-blue-600 dark:text-blue-400 font-semibold">
-                              Unlimited
+                              {t.unlimited}
                             </span>
                           ) : (
                             <span className="text-slate-900 dark:text-slate-100 font-semibold">
-                              {remaining} / {limit} tersisa
+                              {t.remainingOf(remaining, limit)}
                             </span>
                           )}
                         </div>
@@ -473,23 +485,32 @@ export function SettingsModal({
                 )}
               </form>
 
-              <div className="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 p-4 space-y-2 text-xs text-slate-600 dark:text-slate-400">
+              <div className="yufa-liquid-card rounded-xl border border-slate-200/80 dark:border-slate-800/80 p-4 space-y-3 text-xs text-slate-600 dark:text-slate-400">
                 <div className="font-semibold text-slate-800 dark:text-slate-200">
                   Perbandingan Paket
                 </div>
-                <p>
-                  <strong className="text-slate-900 dark:text-slate-100">Basic:</strong> YuFA Earth
-                  1.0 level Standar tanpa batas harian.
-                </p>
-                <p>
-                  <strong className="text-slate-900 dark:text-slate-100">Max:</strong> Membuka level
-                  Kecepatan (750/hari) dan Kepintaran (300/hari) dengan peningkatan kualitas +5%.
-                </p>
-                <p>
-                  <strong className="text-slate-900 dark:text-slate-100">Ultra:</strong> Semua
-                  kapasitas Max ditambah YuFA Galaxy 1.2 eksklusif untuk Penalaran (2.000/hari) dan
-                  Research Mendalam (500/hari).
-                </p>
+                <div className="flex items-center gap-3">
+                  <PlanEmblem plan="Basic" size="md" />
+                  <p>
+                    <strong className="text-slate-900 dark:text-slate-100">Basic:</strong> YuFA Earth
+                    1.0 level Standar tanpa batas harian.
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <PlanEmblem plan="Max" size="md" />
+                  <p>
+                    <strong className="text-slate-900 dark:text-slate-100">Max:</strong> Membuka level
+                    Kecepatan (750/hari) dan Kepintaran (300/hari) dengan peningkatan kualitas +5%.
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <PlanEmblem plan="Ultra" size="md" />
+                  <p>
+                    <strong className="text-slate-900 dark:text-slate-100">Ultra:</strong> Semua
+                    kapasitas Max ditambah YuFA Galaxy 1.2 eksklusif untuk Penalaran (2.000/hari)
+                    dan Research Mendalam (500/hari).
+                  </p>
+                </div>
               </div>
             </div>
           )}
@@ -656,14 +677,14 @@ export function SettingsModal({
             <div className="space-y-6">
               <div className="space-y-2.5">
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Tema Tampilan
+                  {t.themeTitle}
                 </h3>
                 <div className="grid grid-cols-3 gap-2.5">
                   {(
                     [
-                      { id: 'system', label: 'Ikuti Sistem', Icon: Monitor },
-                      { id: 'light', label: 'Terang', Icon: Sun },
-                      { id: 'dark', label: 'Gelap', Icon: Moon },
+                      { id: 'system', label: t.themeSystem, Icon: Monitor },
+                      { id: 'light', label: t.themeLight, Icon: Sun },
+                      { id: 'dark', label: t.themeDark, Icon: Moon },
                     ] as const
                   ).map(({ id, label, Icon }) => (
                     <button
@@ -673,7 +694,7 @@ export function SettingsModal({
                       className={`yufa-press min-h-[48px] flex flex-col sm:flex-row items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-medium cursor-pointer ${
                         userProfile.themePreference === id
                           ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300'
-                          : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/70'
+                          : 'border-slate-200 dark:border-slate-800 bg-white/65 dark:bg-slate-950/50 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/70'
                       }`}
                     >
                       <Icon className="w-4 h-4 shrink-0" />
@@ -683,9 +704,9 @@ export function SettingsModal({
                 </div>
               </div>
 
-              <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <div className="space-y-2 pt-2 border-t border-slate-200/70 dark:border-slate-800/70">
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Dokumen Hukum
+                  {t.legalTitle}
                 </h3>
                 <div className="flex flex-wrap gap-3 text-xs sm:text-sm">
                   <button
@@ -693,7 +714,7 @@ export function SettingsModal({
                     onClick={() => onOpenLegal('privacy')}
                     className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
                   >
-                    Kebijakan Privasi
+                    {t.privacyPolicy}
                   </button>
                   <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
                     ·
@@ -703,19 +724,19 @@ export function SettingsModal({
                     onClick={() => onOpenLegal('terms')}
                     className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
                   >
-                    Syarat Layanan
+                    {t.termsOfService}
                   </button>
                 </div>
               </div>
 
-              <div className="pt-2 border-t border-slate-200 dark:border-slate-800">
+              <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800/70">
                 <button
                   type="button"
                   onClick={onLogout}
-                  className="yufa-press min-h-[44px] flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-200 text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  className="yufa-press min-h-[44px] flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white/75 dark:bg-slate-950/60 text-slate-800 dark:text-slate-200 text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   <LogOut className="w-4 h-4" />
-                  <span>Keluar dari Akun</span>
+                  <span>{t.logoutBtn}</span>
                 </button>
               </div>
 

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { motion } from 'motion/react';
-import { BrandLogo } from './BrandLogo';
 import { LegalModal, type LegalDocType } from './LegalModal';
+import { YuFAWordmark } from './YuFAWordmark';
 
 interface LoginViewProps {
   onGoogleLogin: () => Promise<void>;
@@ -25,16 +25,15 @@ export function LoginView({ onGoogleLogin, authError }: LoginViewProps) {
     <div className="min-h-screen flex flex-col justify-between bg-slate-50 dark:bg-[#09101d] px-4 py-8">
       <div className="flex-1 flex items-center justify-center">
         <motion.div
-          initial={{ opacity: 0, y: 14 }}
+          initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-          className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-7 sm:p-9 space-y-7 shadow-sm"
+          transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+          className="yufa-liquid-glass w-full max-w-md rounded-2xl p-7 sm:p-9 space-y-7"
         >
           <div className="flex flex-col items-center text-center space-y-4">
-            <BrandLogo size="lg" />
-            <div className="space-y-2">
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-50">
-                YuFA
+            <div className="space-y-3">
+              <h1 className="flex justify-center">
+                <YuFAWordmark size="xl" />
               </h1>
               <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
                 Asisten percakapan universal yang cepat, stabil, dan siap membantu tugas harian hingga

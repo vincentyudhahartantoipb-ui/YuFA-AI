@@ -98,11 +98,18 @@ export const SERVER_CONFIG = {
     },
   } as Record<PlanType, Record<AiLevelId, number | null>>,
 
-  // Ordered fallback chains for YuFA Earth 1.0
+  // Ordered Gemini fallback chains for YuFA Earth 1.0
   EARTH_MODELS: {
     1: ['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'],
     2: ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'],
     3: ['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'],
+  } as Record<1 | 2 | 3, string[]>,
+
+  // Ordered OpenRouter models for YuFA Earth 1.0 (when OPENROUTER_EARTH_API_KEY is set)
+  EARTH_OPENROUTER_MODELS: {
+    1: ['openrouter/auto', 'openrouter/free'],
+    2: ['openrouter/auto', 'openrouter/free'],
+    3: ['openrouter/auto', 'openrouter/free'],
   } as Record<1 | 2 | 3, string[]>,
 
   // Ordered models for YuFA Galaxy 1.2 (OpenRouter API)
@@ -111,7 +118,7 @@ export const SERVER_CONFIG = {
     5: ['openrouter/auto', 'openrouter/free'],
   } as Record<4 | 5, string[]>,
 
-  // Automatic fallback for YuFA Galaxy 1.2 if OpenRouter key is missing or exhausted
+  // Automatic fallback / co-thinker for YuFA Galaxy 1.2
   GALAXY_RESEARCH_FALLBACK_MODELS: [
     'gemini-4-hydrogen',
     'gemini-3.1-flash-lite',

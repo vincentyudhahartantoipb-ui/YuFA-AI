@@ -13,27 +13,30 @@ export function LegalModal({ docType, onClose }: LegalModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 backdrop-blur-sm p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="legal-modal-title"
     >
       <motion.div
-        initial={{ opacity: 0, y: 12, scale: 0.98 }}
+        initial={{ opacity: 0, y: 8, scale: 0.985 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 8, scale: 0.98 }}
-        transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-        className="w-full max-w-xl max-h-[85vh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+        exit={{ opacity: 0, y: 6, scale: 0.985 }}
+        transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
+        className="yufa-liquid-glass w-full max-w-xl max-h-[85vh] flex flex-col rounded-2xl overflow-hidden"
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
-          <h2 id="legal-modal-title" className="text-base font-semibold text-slate-900 dark:text-slate-100">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200/70 dark:border-slate-800/70">
+          <h2
+            id="legal-modal-title"
+            className="text-base font-semibold text-slate-900 dark:text-slate-100"
+          >
             {isPrivacy ? 'Kebijakan Privasi YuFA' : 'Syarat Layanan YuFA'}
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Tutup"
-            className="yufa-press min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            className="yufa-press min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-200/60 dark:hover:bg-slate-800/60 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -58,10 +61,10 @@ export function LegalModal({ docType, onClose }: LegalModalProps) {
               </div>
               <div className="space-y-1.5">
                 <h3 className="font-semibold text-slate-900 dark:text-slate-100">
-                  2. Chat Sementara
+                  2. Pesan Sementara
                 </h3>
                 <p>
-                  Saat fitur Chat Sementara diaktifkan, isi percakapan hanya berada di memori sesi
+                  Saat fitur Pesan Sementara diaktifkan, isi percakapan hanya berada di memori sesi
                   aktif dan tidak disimpan ke riwayat basis data. Kuota harian tetap dihitung sesuai
                   paket aktif Anda.
                 </p>
@@ -116,7 +119,7 @@ export function LegalModal({ docType, onClose }: LegalModalProps) {
           )}
         </div>
 
-        <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 flex justify-end">
+        <div className="px-5 py-3.5 border-t border-slate-200/70 dark:border-slate-800/70 flex justify-end">
           <button
             type="button"
             onClick={onClose}

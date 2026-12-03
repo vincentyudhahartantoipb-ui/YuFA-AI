@@ -11,17 +11,24 @@ import {
   adminSearchUsersApi,
   adminUpdateCodeStatusApi,
 } from '../lib/api';
-import { formatJakartaDateTime } from '../lib/constants';
+import { formatJakartaDateTime, formatRemainingPlanDuration } from '../lib/constants';
 import type { AdminCodeRecord, AdminUserSummary, DeletionRequestRecord } from '../types';
+import { YuFAWordmark } from './YuFAWordmark';
 
 interface AdminModalProps {
   storageMode?: 'firestore' | 'local-fallback';
+  adminEmail?: string;
+  firestoreProjectId?: string;
+  firestoreDatabaseId?: string;
   onClose: () => void;
   onRefreshServerStatus: () => Promise<void>;
 }
 
 export function AdminModal({
   storageMode,
+  adminEmail,
+  firestoreProjectId,
+  firestoreDatabaseId,
   onClose,
   onRefreshServerStatus,
 }: AdminModalProps) {
@@ -47,9 +54,12 @@ export function AdminModal({
 
   // User search & management
   const [emailQuery, setEmailQuery] = useState('');
+  const [filterUserPlan, setFilterUserPlan] = useState<'all' | 'Basic' | 'Max' | 'Ultra'>('all');
   const [users, setUsers] = useState<AdminUserSummary[]>([]);
   const [searchingUsers, setSearchingUsers] = useState(false);
+  const [extendingUid, setExtendingUid] = useState<string | null>(null);
   const [userError, setUserError] = useState<string | null>(null);
+  const [userSuccess, setUserSuccess] = useState<string | null>(null);
   const [extendDaysMap, setExtendDaysMap] = useState<Record<string, number>>({});
   const [extendPlanMap, setExtendPlanMap] = useState<Record<string, 'Max' | 'Ultra'>>({});
 
@@ -76,6 +86,19 @@ export function AdminModal({
     }
   }, [filterPlan, filterStatus, filterQuery]);
 
+  const loadUsers = useCallback(async (queryText = emailQuery) => {
+    setSearchingUsers(true);
+    setUserError(null);
+    try {
+      const list = await adminSearchUsersApi(queryText);
+      setUsers(list);
+    } catch (err) {
+      setUserError(err instanceof Error ? err.message : 'Gagal memuat daftar pengguna.');
+    } finally {
+      setSearchingUsers(false);
+    }
+  }, [emailQuery]);
+
   const loadDeletionRequests = useCallback(async () => {
     setLoadingDeletions(true);
     setDeletionError(null);
@@ -94,14 +117,32 @@ export function AdminModal({
   useEffect(() => {
     if (tab === 'codes') {
       void loadCodes();
+    } else if (tab === 'users') {
+      void loadUsers(emailQuery);
     } else if (tab === 'deletions') {
       void loadDeletionRequests();
     }
-  }, [tab, loadCodes, loadDeletionRequests]);
+  }, [tab, loadCodes, loadUsers, loadDeletionRequests, emailQuery]);
 
   useEffect(() => {
     void loadDeletionRequests();
   }, [loadDeletionRequests]);
+
+  // Keep admin view synchronized across sessions/deployments every 15s
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      if (tab === 'codes') {
+        void loadCodes();
+      } else if (tab === 'users') {
+        void loadUsers(emailQuery);
+      } else if (tab === 'deletions') {
+        void loadDeletionRequests();
+      }
+      void onRefreshServerStatus();
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [tab, loadCodes, loadUsers, loadDeletionRequests, emailQuery, onRefreshServerStatus]);
 
   const handleGenerate = async (e: FormEvent) => {
     e.preventDefault();
@@ -171,41 +212,48 @@ export function AdminModal({
 
   const handleSearchUsers = async (e: FormEvent) => {
     e.preventDefault();
-    setUserError(null);
-    if (!emailQuery.trim()) return;
-    setSearchingUsers(true);
-    try {
-      const list = await adminSearchUsersApi(emailQuery);
-      setUsers(list);
-    } catch (err) {
-      setUserError(err instanceof Error ? err.message : 'Gagal mencari pengguna.');
-    } finally {
-      setSearchingUsers(false);
-    }
+    setUserSuccess(null);
+    await loadUsers(emailQuery);
   };
 
-  const handleExtendUser = async (u: AdminUserSummary) => {
+  const handleExtendUser = async (u: AdminUserSummary, overrideDays?: number) => {
     setUserError(null);
-    const addDays = extendDaysMap[u.uid] ?? 30;
+    setUserSuccess(null);
+    const addDays = overrideDays ?? (extendDaysMap[u.uid] ?? 30);
+    if (!Number.isInteger(addDays) || addDays < 1 || addDays > 3650) {
+      setUserError('Jumlah hari perpanjangan harus antara 1 sampai 3650.');
+      return;
+    }
     const targetPlan =
-      u.plan === 'Basic' ? (extendPlanMap[u.uid] ?? 'Max') : (u.plan as 'Max' | 'Ultra');
+      extendPlanMap[u.uid] ?? (u.plan === 'Basic' ? 'Max' : (u.plan as 'Max' | 'Ultra'));
+    setExtendingUid(u.uid);
     try {
       const updated = await adminExtendUserPlanApi(u.uid, addDays, targetPlan);
       setUsers((prev) => prev.map((row) => (row.uid === u.uid ? updated : row)));
+      setUserSuccess(
+        `Paket ${updated.email || updated.nickname} diperbarui ke ${updated.plan} (+${addDays} hari).`
+      );
       await onRefreshServerStatus();
     } catch (err) {
       setUserError(err instanceof Error ? err.message : 'Gagal memperpanjang paket.');
+    } finally {
+      setExtendingUid(null);
     }
   };
 
   const handleCancelUser = async (uid: string) => {
     setUserError(null);
+    setUserSuccess(null);
+    setExtendingUid(uid);
     try {
       const updated = await adminCancelUserPlanApi(uid);
       setUsers((prev) => prev.map((row) => (row.uid === uid ? updated : row)));
+      setUserSuccess(`Paket ${updated.email || updated.nickname} dikembalikan ke Basic.`);
       await onRefreshServerStatus();
     } catch (err) {
       setUserError(err instanceof Error ? err.message : 'Gagal membatalkan paket.');
+    } finally {
+      setExtendingUid(null);
     }
   };
 
@@ -234,18 +282,22 @@ export function AdminModal({
       aria-labelledby="admin-title"
     >
       <motion.div
-        initial={{ opacity: 0, y: 12, scale: 0.98 }}
+        initial={{ opacity: 0, y: 8, scale: 0.985 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 8, scale: 0.98 }}
-        transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-        className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+        exit={{ opacity: 0, y: 6, scale: 0.985 }}
+        transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
+        className="yufa-liquid-glass w-full max-w-4xl max-h-[90vh] flex flex-col rounded-2xl overflow-hidden"
       >
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
             <Shield className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-            <h2 id="admin-title" className="text-base font-bold text-slate-900 dark:text-slate-100">
-              Panel Admin YuFA
+            <h2
+              id="admin-title"
+              className="text-base font-bold text-slate-900 dark:text-slate-100 inline-flex items-center gap-1.5"
+            >
+              <span>Panel Admin</span>
+              <YuFAWordmark size="sm" />
             </h2>
           </div>
           <button
@@ -298,11 +350,36 @@ export function AdminModal({
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-6">
+          {storageMode === 'firestore' && (
+            <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 px-4 py-2.5 text-xs text-emerald-800 dark:text-emerald-200 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="font-semibold">Sinkronisasi Cloud Firestore Aktif</span>
+                {adminEmail ? ` · Admin: ${adminEmail}` : ''}
+              </div>
+              {firestoreProjectId && (
+                <div className="font-mono text-[11px] opacity-85">
+                  {firestoreProjectId}
+                  {firestoreDatabaseId ? ` / ${firestoreDatabaseId}` : ''}
+                </div>
+              )}
+            </div>
+          )}
+
           {storageMode === 'local-fallback' && (
-            <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 text-xs text-amber-800 dark:text-amber-200">
-              Catatan Admin: Akses server-side ke Cloud Firestore belum memiliki peran IAM{' '}
-              <code className="font-mono">roles/datastore.user</code>, sehingga penyimpanan kode
-              dan kuota server saat ini berjalan pada penyimpanan server lokal sementara.
+            <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 text-xs text-amber-800 dark:text-amber-200 space-y-1">
+              <div>
+                Catatan Admin: Akses server-side ke Cloud Firestore belum memiliki peran IAM{' '}
+                <code className="font-mono">roles/datastore.user</code>, sehingga penyimpanan kode
+                dan kuota server saat ini berjalan pada penyimpanan server lokal sementara dan tidak
+                tersinkronisasi antar salinan aplikasi.
+              </div>
+              <div>
+                Untuk menyambungkan ke Cloud Firestore permanen, buat Service Account key dengan peran{' '}
+                <code className="font-mono">Cloud Datastore User</code> di project{' '}
+                <code className="font-mono">gen-lang-client-0540277128</code> lalu masukkan JSON-nya
+                ke secret <code className="font-mono">FIREBASE_SERVICE_ACCOUNT_JSON</code> di{' '}
+                <strong>Settings &gt; Secrets</strong> pada semua salinan/proyek yang terhubung.
+              </div>
             </div>
           )}
 
@@ -474,6 +551,15 @@ export function AdminModal({
                     <option value="used">Terpakai</option>
                     <option value="revoked">Dibatalkan</option>
                   </select>
+                  <button
+                    type="button"
+                    disabled={loadingCodes}
+                    onClick={() => void loadCodes()}
+                    className="yufa-press min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingCodes ? 'animate-spin' : ''}`} />
+                    <span>Muat Ulang</span>
+                  </button>
                 </div>
 
                 <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
@@ -512,7 +598,14 @@ export function AdminModal({
                               )}
                             </td>
                             <td className="px-3.5 py-2.5 text-slate-700 dark:text-slate-300 tabular-nums">
-                              {c.plan} · {c.durationDays} hari
+                              <div>
+                                {c.plan} · {c.durationDays} hari
+                              </div>
+                              {c.createdBy && (
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                                  Oleh: {c.createdBy}
+                                </div>
+                              )}
                             </td>
                             <td className="px-3.5 py-2.5">
                               <span
@@ -574,23 +667,45 @@ export function AdminModal({
 
           {tab === 'users' && (
             <div className="space-y-4">
-              <form onSubmit={handleSearchUsers} className="flex flex-col sm:flex-row gap-2.5">
-                <div className="relative flex-1">
+              <form onSubmit={handleSearchUsers} className="flex flex-wrap items-center gap-2.5">
+                <div className="relative flex-1 min-w-[200px]">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="search"
                     value={emailQuery}
                     onChange={(e) => setEmailQuery(e.target.value)}
-                    placeholder="Cari pengguna berdasarkan alamat email..."
-                    className="w-full min-h-[44px] pl-10 pr-4 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100"
+                    placeholder="Cari berdasarkan email atau nama pengguna..."
+                    className="w-full min-h-[42px] pl-10 pr-4 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100"
                   />
                 </div>
+                <select
+                  value={filterUserPlan}
+                  onChange={(e) =>
+                    setFilterUserPlan(e.target.value as 'all' | 'Basic' | 'Max' | 'Ultra')
+                  }
+                  aria-label="Filter plan pengguna"
+                  className="min-h-[42px] px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-xs sm:text-sm text-slate-900 dark:text-slate-100"
+                >
+                  <option value="all">Semua Plan</option>
+                  <option value="Ultra">Ultra</option>
+                  <option value="Max">Max</option>
+                  <option value="Basic">Basic</option>
+                </select>
                 <button
                   type="submit"
                   disabled={searchingUsers}
-                  className="yufa-press min-h-[44px] px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold cursor-pointer whitespace-nowrap"
+                  className="yufa-press min-h-[42px] px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold cursor-pointer whitespace-nowrap"
                 >
-                  {searchingUsers ? 'Mencari...' : 'Cari Pengguna'}
+                  {searchingUsers ? 'Memuat...' : 'Cari'}
+                </button>
+                <button
+                  type="button"
+                  disabled={searchingUsers}
+                  onClick={() => void loadUsers(emailQuery)}
+                  className="yufa-press min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${searchingUsers ? 'animate-spin' : ''}`} />
+                  <span>Muat Ulang</span>
                 </button>
               </form>
 
@@ -600,37 +715,78 @@ export function AdminModal({
                 </div>
               )}
 
-              <div className="space-y-3">
-                {users.length === 0 ? (
-                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-6 text-center text-xs sm:text-sm text-slate-500">
-                    Masukkan email pengguna untuk melihat dan mengelola paket aktifnya.
-                  </div>
-                ) : (
-                  users.map((u) => (
-                    <div
-                      key={u.uid}
-                      className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white dark:bg-slate-950/40"
-                    >
-                      <div className="space-y-1">
-                        <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                          {u.email}
-                        </div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400">
-                          {u.nickname ? `${u.nickname} · ` : ''}Paket:{' '}
-                          <span className="font-semibold text-blue-600 dark:text-blue-400">
-                            {u.plan}
-                          </span>{' '}
-                          · Berakhir:{' '}
-                          <span className="font-mono tabular-nums">
-                            {formatJakartaDateTime(u.planExpiresAt)}
-                          </span>
-                        </div>
-                      </div>
+              {userSuccess && (
+                <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/40 px-4 py-2.5 text-xs text-emerald-700 dark:text-emerald-300">
+                  {userSuccess}
+                </div>
+              )}
 
-                      <div className="flex flex-wrap items-center gap-2">
-                        {u.plan === 'Basic' && (
+              <div className="space-y-3">
+                {(() => {
+                  const filteredUsers = users.filter((u) =>
+                    filterUserPlan === 'all' ? true : u.plan === filterUserPlan
+                  );
+                  if (searchingUsers && users.length === 0) {
+                    return (
+                      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-6 text-center text-xs sm:text-sm text-slate-500">
+                        Memuat daftar pengguna dan masa berlaku paket...
+                      </div>
+                    );
+                  }
+                  if (filteredUsers.length === 0) {
+                    return (
+                      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-6 text-center text-xs sm:text-sm text-slate-500">
+                        Tidak ada pengguna yang sesuai pencarian atau filter.
+                      </div>
+                    );
+                  }
+                  return filteredUsers.map((u) => {
+                    const remainingText = formatRemainingPlanDuration(u.plan, u.planExpiresAt);
+                    const selectedTargetPlan =
+                      extendPlanMap[u.uid] ??
+                      (u.plan === 'Basic' ? 'Max' : (u.plan as 'Max' | 'Ultra'));
+                    const busy = extendingUid === u.uid;
+
+                    return (
+                      <div
+                        key={u.uid}
+                        className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 flex flex-col gap-3 bg-white dark:bg-slate-950/40"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                          <div className="space-y-1">
+                            <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                              {u.email || '(Tanpa email)'}
+                            </div>
+                            <div className="text-xs text-slate-500 dark:text-slate-400">
+                              {u.nickname ? `${u.nickname} · ` : ''}Paket:{' '}
+                              <span className="font-semibold text-blue-600 dark:text-blue-400">
+                                {u.plan}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="text-left sm:text-right space-y-0.5 text-xs">
+                            <div
+                              className={`font-semibold tabular-nums ${
+                                u.plan !== 'Basic'
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-slate-500 dark:text-slate-400'
+                              }`}
+                            >
+                              Sisa masa berlaku: {remainingText}
+                            </div>
+                            {u.plan !== 'Basic' && (
+                              <div className="text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                                Berakhir: {formatJakartaDateTime(u.planExpiresAt)}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
                           <select
-                            value={extendPlanMap[u.uid] ?? 'Max'}
+                            value={selectedTargetPlan}
+                            disabled={busy}
                             onChange={(e) =>
                               setExtendPlanMap((prev) => ({
                                 ...prev,
@@ -638,46 +794,67 @@ export function AdminModal({
                               }))
                             }
                             aria-label="Pilih plan target"
-                            className="min-h-[38px] px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs"
+                            className="min-h-[36px] px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs font-medium"
                           >
-                            <option value="Max">Max</option>
-                            <option value="Ultra">Ultra</option>
+                            <option value="Max">Plan Max</option>
+                            <option value="Ultra">Plan Ultra</option>
                           </select>
-                        )}
-                        <input
-                          type="number"
-                          min={1}
-                          max={3650}
-                          value={extendDaysMap[u.uid] ?? 30}
-                          onChange={(e) =>
-                            setExtendDaysMap((prev) => ({
-                              ...prev,
-                              [u.uid]: Number(e.target.value),
-                            }))
-                          }
-                          aria-label="Jumlah hari perpanjangan"
-                          className="w-20 min-h-[38px] px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs font-mono tabular-nums"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => void handleExtendUser(u)}
-                          className="yufa-press min-h-[38px] px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
-                        >
-                          Perpanjang (+Hari)
-                        </button>
-                        {u.plan !== 'Basic' && (
-                          <button
-                            type="button"
-                            onClick={() => void handleCancelUser(u.uid)}
-                            className="yufa-press min-h-[38px] px-3 py-1.5 rounded-xl border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 text-xs font-semibold hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
-                          >
-                            Batalkan Plan
-                          </button>
-                        )}
+
+                          <div className="flex items-center gap-1">
+                            {[7, 30, 90].map((presetDays) => (
+                              <button
+                                key={presetDays}
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleExtendUser(u, presetDays)}
+                                className="yufa-press min-h-[36px] px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/50 border border-slate-200 dark:border-slate-700 text-xs font-mono font-semibold text-slate-700 dark:text-slate-200 cursor-pointer disabled:opacity-50"
+                              >
+                                +{presetDays}h
+                              </button>
+                            ))}
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="number"
+                              min={1}
+                              max={3650}
+                              disabled={busy}
+                              value={extendDaysMap[u.uid] ?? 30}
+                              onChange={(e) =>
+                                setExtendDaysMap((prev) => ({
+                                  ...prev,
+                                  [u.uid]: Number(e.target.value),
+                                }))
+                              }
+                              aria-label="Jumlah hari perpanjangan"
+                              className="w-20 min-h-[36px] px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs font-mono tabular-nums"
+                            />
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleExtendUser(u)}
+                              className="yufa-press min-h-[36px] px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
+                            >
+                              {busy ? 'Menyimpan...' : 'Tambah Hari'}
+                            </button>
+                          </div>
+
+                          {u.plan !== 'Basic' && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleCancelUser(u.uid)}
+                              className="yufa-press min-h-[36px] px-3 py-1.5 rounded-xl border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 text-xs font-semibold hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-60 cursor-pointer sm:ml-auto"
+                            >
+                              Batalkan Plan
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))
-                )}
+                    );
+                  });
+                })()}
               </div>
             </div>
           )}

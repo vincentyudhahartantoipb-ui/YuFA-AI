@@ -120,3 +120,28 @@ export function formatJakartaDateTime(iso: string | null): string {
     minute: '2-digit',
   }).format(d) + ' WIB';
 }
+
+export function formatRemainingPlanDuration(plan: PlanType, iso: string | null): string {
+  if (plan === 'Basic') return 'Gratis (tanpa masa berlaku)';
+  if (!iso) return 'Aktif tanpa batas tanggal';
+  const expMs = new Date(iso).getTime();
+  if (!Number.isFinite(expMs)) return '-';
+  const diffMs = expMs - Date.now();
+  if (diffMs <= 0) return 'Kedaluwarsa';
+
+  const totalMinutes = Math.floor(diffMs / 60000);
+  if (totalMinutes < 1) return 'Kurang dari 1 menit';
+  const totalHours = Math.floor(totalMinutes / 60);
+  const days = Math.floor(totalHours / 24);
+  const hours = totalHours % 24;
+  const minutes = totalMinutes % 60;
+
+  if (days > 0) {
+    return hours > 0 ? `${days} hari ${hours} jam` : `${days} hari`;
+  }
+  if (hours > 0) {
+    return minutes > 0 ? `${hours} jam ${minutes} menit` : `${hours} jam`;
+  }
+  return `${minutes} menit`;
+}
+

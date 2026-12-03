@@ -2,7 +2,6 @@ import { useState, type FormEvent } from 'react';
 import { motion } from 'motion/react';
 import { GENDER_OPTIONS, PERSONALITY_PRESETS } from '../lib/constants';
 import type { UserProfile } from '../types';
-import { BrandLogo } from './BrandLogo';
 
 interface OnboardingViewProps {
   email: string;
@@ -71,22 +70,19 @@ export function OnboardingView({
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-[#09101d] px-4 py-8">
       <motion.div
-        initial={{ opacity: 0, y: 12 }}
+        initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-        className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 sm:p-8 shadow-sm space-y-6"
+        transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+        className="yufa-liquid-glass w-full max-w-lg rounded-2xl p-6 sm:p-8 space-y-6"
       >
         <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <BrandLogo size="sm" />
-            <div>
-              <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                Lengkapi Profil Anda
-              </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-[220px] sm:max-w-xs">
-                {email}
-              </p>
-            </div>
+          <div className="min-w-0">
+            <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+              Lengkapi Profil Anda
+            </h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-[220px] sm:max-w-xs">
+              {email}
+            </p>
           </div>
 
           <button
@@ -234,7 +230,7 @@ export function OnboardingView({
           <button
             type="submit"
             disabled={saving}
-            className="yufa-press w-full min-h-[48px] rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-medium text-sm px-5 py-3 cursor-pointer"
+            className="yufa-press w-full min-h-[48px] inline-flex items-center justify-center rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-medium text-sm px-5 py-3 cursor-pointer"
           >
             {saving ? 'Menyimpan...' : 'Mulai Menggunakan YuFA'}
           </button>
