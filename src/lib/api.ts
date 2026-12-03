@@ -1,14 +1,24 @@
 import { auth } from './firebase';
 import type {
+  AdaptationLevel,
+  AdaptationStyle,
   AdminCodeRecord,
   AdminUserSummary,
   AiLevelId,
   AiMode,
   AppLanguage,
+  BanInfo,
+  ChatProject,
   DeletionRequestRecord,
+  MemoryItem,
+  PlanPricingConfig,
+  ReflectionSummary,
+  RestReminderSettings,
   ServerAccountStatus,
   SourceLink,
+  ThemePreference,
   UsageCounts,
+  VoucherCodeRecord,
 } from '../types';
 
 async function getAuthHeaders(): Promise<Record<string, string>> {
@@ -25,6 +35,15 @@ export class TransientServerError extends Error {
   constructor(message = 'Server sedang memuat atau memulai ulang. Silakan coba lagi sebentar.') {
     super(message);
     this.name = 'TransientServerError';
+  }
+}
+
+export class AccountBannedError extends Error {
+  banInfo: BanInfo;
+  constructor(message: string, banInfo: BanInfo) {
+    super(message);
+    this.name = 'AccountBannedError';
+    this.banInfo = banInfo;
   }
 }
 
@@ -66,7 +85,15 @@ async function parseJsonSafe<T>(res: Response, fallbackError: string): Promise<T
     throw new Error(fallbackError);
   }
   if (!res.ok) {
-    throw new Error(typeof parsed.error === 'string' ? parsed.error : fallbackError);
+    const errMsg = typeof parsed.error === 'string' ? parsed.error : fallbackError;
+    if (
+      parsed.banInfo &&
+      typeof parsed.banInfo === 'object' &&
+      typeof (parsed.banInfo as { bannedUntil?: unknown }).bannedUntil === 'string'
+    ) {
+      throw new AccountBannedError(errMsg, parsed.banInfo as BanInfo);
+    }
+    throw new Error(errMsg);
   }
   return parsed as T;
 }
@@ -106,9 +133,22 @@ export async function fetchServerAccount(): Promise<ServerAccountStatus> {
 
 export async function syncProfileToServer(payload: {
   nickname: string;
+  fullName?: string;
   birthDate: string;
   gender: string;
   personality: string;
+  photoURL?: string;
+  themePreference?: ThemePreference;
+  adaptationEnabled?: boolean;
+  adaptationLevel?: AdaptationLevel;
+  adaptationStyle?: AdaptationStyle;
+  adaptationFocus?: string;
+  learnFromChat?: boolean;
+  memoryEnabled?: boolean;
+  sensitiveMemoryEnabled?: boolean;
+  hapticEnabled?: boolean;
+  reminders?: RestReminderSettings;
+  policyAcceptedAt?: string | null;
 }): Promise<void> {
   const headers = await getAuthHeaders();
   const res = await fetch('/api/profile/sync', {
@@ -119,10 +159,135 @@ export async function syncProfileToServer(payload: {
   await parseJsonSafe(res, 'Gagal menyinkronkan profil.');
 }
 
+export async function updateChatLockApi(payload: {
+  enabled: boolean;
+  newCode?: string;
+  currentCode?: string;
+}): Promise<{ ok: boolean; chatLockEnabled: boolean }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/security/chat-lock', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  return parseJsonSafe<{ ok: boolean; chatLockEnabled: boolean }>(
+    res,
+    'Gagal memperbarui pengaturan Kunci Chat.'
+  );
+}
+
+export async function verifyChatLockApi(code: string): Promise<{ ok: boolean }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/security/chat-lock/verify', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ code }),
+  });
+  return parseJsonSafe<{ ok: boolean }>(res, 'Kode kunci chat salah.');
+}
+
+export async function deleteMemoryItemApi(id?: string): Promise<MemoryItem[]> {
+  const headers = await getAuthHeaders();
+  const url = id ? `/api/memory/${encodeURIComponent(id)}` : '/api/memory';
+  const res = await fetch(url, { method: 'DELETE', headers });
+  const data = await parseJsonSafe<{ memories: MemoryItem[] }>(res, 'Gagal menghapus memori.');
+  return data.memories ?? [];
+}
+
+export async function clearReflectionApi(): Promise<ReflectionSummary> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/reflection/clear', { method: 'POST', headers });
+  const data = await parseJsonSafe<{ reflection30d: ReflectionSummary }>(
+    res,
+    'Gagal membersihkan ringkasan refleksi.'
+  );
+  return data.reflection30d;
+}
+
+export async function createProjectApi(name: string): Promise<{
+  project: ChatProject;
+  projects: ChatProject[];
+  chatProjectMap: Record<string, string>;
+}> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/projects', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ name }),
+  });
+  return parseJsonSafe(res, 'Gagal membuat folder proyek.');
+}
+
+export async function renameProjectApi(
+  id: string,
+  name: string
+): Promise<{ projects: ChatProject[]; chatProjectMap: Record<string, string> }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/projects/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ name }),
+  });
+  return parseJsonSafe(res, 'Gagal mengganti nama proyek.');
+}
+
+export async function deleteProjectApi(
+  id: string
+): Promise<{ projects: ChatProject[]; chatProjectMap: Record<string, string> }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/projects/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers,
+  });
+  return parseJsonSafe(res, 'Gagal menghapus folder proyek.');
+}
+
+export async function assignChatProjectApi(
+  chatId: string,
+  projectId: string | null
+): Promise<{ projects: ChatProject[]; chatProjectMap: Record<string, string> }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/projects/assign', {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ chatId, projectId }),
+  });
+  return parseJsonSafe(res, 'Gagal memindahkan chat ke proyek.');
+}
+
+export async function fetchBillingCatalogApi(): Promise<PlanPricingConfig> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/billing/catalog', { headers, cache: 'no-store' });
+  const data = await parseJsonSafe<{ pricing: PlanPricingConfig }>(
+    res,
+    'Gagal memuat informasi harga paket.'
+  );
+  return data.pricing;
+}
+
+export async function previewVoucherApi(
+  code: string,
+  plan: 'Max' | 'Ultra'
+): Promise<{
+  voucher: VoucherCodeRecord;
+  basePriceIdr: number;
+  afterPlanDiscount: number;
+  finalPriceIdr: number;
+}> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/billing/voucher/preview', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ code, plan }),
+  });
+  return parseJsonSafe(res, 'Gagal memverifikasi kode voucher.');
+}
+
 export interface StreamChatHandlers {
   onDelta: (chunk: string) => void;
   onDone: (payload: { sources: SourceLink[]; usageToday?: UsageCounts }) => Promise<void> | void;
   onError: (message: string) => void;
+  onBanned?: (banInfo: BanInfo, message: string) => void;
 }
 
 export async function streamChatCompletion(
@@ -131,7 +296,18 @@ export async function streamChatCompletion(
     mode: AiMode;
     level: AiLevelId;
     language?: AppLanguage;
-    profileHint?: { nickname: string; birthDate: string; personality: string };
+    isTemporary?: boolean;
+    profileHint?: {
+      nickname: string;
+      fullName?: string;
+      birthDate: string;
+      personality: string;
+      adaptationEnabled?: boolean;
+      adaptationLevel?: AdaptationLevel;
+      adaptationStyle?: AdaptationStyle;
+      adaptationFocus?: string;
+      learnFromChat?: boolean;
+    };
   },
   handlers: StreamChatHandlers,
   signal?: AbortSignal
@@ -144,20 +320,39 @@ export async function streamChatCompletion(
     const headers = await getAuthHeaders();
     if (signal?.aborted) return;
 
-    const res = await fetch('/api/chat', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-      signal,
-    });
+    const fetchChatResponse = async () =>
+      fetch('/api/chat', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+        signal,
+      });
+
+    let res = await fetchChatResponse();
 
     if (signal?.aborted) return;
+
+    if (
+      res.status === 502 ||
+      res.status === 503 ||
+      res.status === 504 ||
+      res.status === 404
+    ) {
+      await new Promise((r) => setTimeout(r, 750));
+      if (signal?.aborted) return;
+      res = await fetchChatResponse();
+      if (signal?.aborted) return;
+    }
 
     if (!res.ok) {
       try {
         await parseJsonSafe(res, 'Gagal memproses pesan.');
       } catch (err) {
-        handlers.onError(err instanceof Error ? err.message : 'Gagal memproses pesan.');
+        if (err instanceof AccountBannedError && handlers.onBanned) {
+          handlers.onBanned(err.banInfo, err.message);
+        } else {
+          handlers.onError(err instanceof Error ? err.message : 'Gagal memproses pesan.');
+        }
       }
       return;
     }
@@ -174,10 +369,12 @@ export async function streamChatCompletion(
 
     const handleSseBlock = async (block: string): Promise<'done' | 'error' | 'continue'> => {
       const dataLine = block
-        .split('\n')
-        .find((l) => l.startsWith('data: '));
+        .split(/\r?\n/)
+        .find((l) => l.trimStart().startsWith('data:'));
       if (!dataLine) return 'continue';
-      const jsonStr = dataLine.slice(6);
+      const colonIdx = dataLine.indexOf(':');
+      const jsonStr = dataLine.slice(colonIdx + 1).trim();
+      if (!jsonStr) return 'continue';
       try {
         const parsed = JSON.parse(jsonStr) as {
           type: 'delta' | 'done' | 'error';
@@ -221,10 +418,10 @@ export async function streamChatCompletion(
         buffer += decoder.decode();
       }
 
-      const lines = buffer.split('\n\n');
-      buffer = done ? '' : (lines.pop() ?? '');
+      const blocks = buffer.split(/\r?\n\r?\n/);
+      buffer = done ? '' : (blocks.pop() ?? '');
 
-      for (const block of lines) {
+      for (const block of blocks) {
         if (!block.trim()) continue;
         const status = await handleSseBlock(block);
         if (status === 'done' || status === 'error') {
@@ -236,7 +433,7 @@ export async function streamChatCompletion(
     }
 
     if (!receivedDone && !signal?.aborted) {
-      await handlers.onDone({ sources: [] });
+      handlers.onError('Koneksi terputus sebelum jawaban selesai diterima. Pesan tidak dikirim.');
     }
   } catch (err) {
     if (
@@ -291,13 +488,17 @@ export async function redeemUpgradeCodeApi(code: string): Promise<{
   };
 }
 
-export async function cancelOwnPlanApi(): Promise<void> {
+export async function cancelOwnPlanApi(): Promise<{
+  plan: string;
+  planExpiresAt: string | null;
+  planCancelledPendingExpiry?: boolean;
+}> {
   const headers = await getAuthHeaders();
   const res = await fetch('/api/plan/cancel', {
     method: 'POST',
     headers,
   });
-  await parseJsonSafe(res, 'Gagal membatalkan paket.');
+  return parseJsonSafe(res, 'Gagal membatalkan paket.');
 }
 
 export async function submitDeletionRequestApi(
@@ -392,6 +593,17 @@ export async function adminSearchUsersApi(email: string): Promise<AdminUserSumma
   return data.users;
 }
 
+export async function adminLookupUserByEmailApi(email: string): Promise<AdminUserSummary> {
+  const headers = await getAuthHeaders();
+  const qs = new URLSearchParams({ email }).toString();
+  const res = await fetch(`/api/admin/users/lookup?${qs}`, { headers, cache: 'no-store' });
+  const data = await parseJsonSafe<{ user: AdminUserSummary }>(
+    res,
+    'Alamat email tidak ditemukan atau belum terdaftar.'
+  );
+  return data.user;
+}
+
 export async function adminExtendUserPlanApi(
   uid: string,
   addDays: number,
@@ -421,6 +633,91 @@ export async function adminCancelUserPlanApi(uid: string): Promise<AdminUserSumm
     'Gagal membatalkan paket pengguna.'
   );
   return data.user;
+}
+
+export async function adminBanUserApi(
+  uid: string,
+  days: number,
+  reason: string
+): Promise<AdminUserSummary> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/admin/users/${encodeURIComponent(uid)}/ban`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ days, reason }),
+  });
+  const data = await parseJsonSafe<{ user: AdminUserSummary }>(
+    res,
+    'Gagal membatasi akun pengguna.'
+  );
+  return data.user;
+}
+
+export async function adminUnbanUserApi(uid: string): Promise<AdminUserSummary> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/admin/users/${encodeURIComponent(uid)}/unban`, {
+    method: 'POST',
+    headers,
+  });
+  const data = await parseJsonSafe<{ user: AdminUserSummary }>(
+    res,
+    'Gagal mencabut pembatasan akun.'
+  );
+  return data.user;
+}
+
+export async function adminFetchBillingConfigApi(): Promise<{
+  pricing: PlanPricingConfig;
+  vouchers: VoucherCodeRecord[];
+}> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/admin/billing', { headers, cache: 'no-store' });
+  return parseJsonSafe(res, 'Gagal memuat pengaturan harga dan voucher.');
+}
+
+export async function adminSavePricingApi(
+  pricing: PlanPricingConfig
+): Promise<PlanPricingConfig> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/admin/billing/pricing', {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ pricing }),
+  });
+  const data = await parseJsonSafe<{ pricing: PlanPricingConfig }>(
+    res,
+    'Gagal menyimpan konfigurasi harga plan.'
+  );
+  return data.pricing;
+}
+
+export async function adminUpsertVoucherApi(payload: {
+  code: string;
+  discountPercent: number;
+  applicablePlan: 'all' | 'Max' | 'Ultra';
+  active: boolean;
+  note: string;
+}): Promise<VoucherCodeRecord> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/admin/billing/vouchers', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  const data = await parseJsonSafe<{ voucher: VoucherCodeRecord }>(
+    res,
+    'Gagal menyimpan voucher.'
+  );
+  return data.voucher;
+}
+
+export async function adminDeleteVoucherApi(code: string): Promise<void> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/admin/billing/vouchers/${encodeURIComponent(code)}`, {
+    method: 'DELETE',
+    headers,
+  });
+  await parseJsonSafe(res, 'Gagal menghapus voucher.');
 }
 
 export async function adminListDeletionRequestsApi(): Promise<DeletionRequestRecord[]> {

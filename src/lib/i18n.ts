@@ -33,6 +33,11 @@ export interface UiTranslations {
     planPrefix: string;
     languageLabel: string;
     settingsLabel: string;
+    projectsLabel: string;
+    newProjectPlaceholder: string;
+    allChatsLabel: string;
+    ungroupedChatsLabel: string;
+    moveToProjectLabel: string;
   };
   workspace: {
     temporaryChatTooltip: string;
@@ -49,6 +54,7 @@ export interface UiTranslations {
     closeError: string;
     editCancel: string;
     editSave: string;
+    intelligenceLevelLabel: string;
     greetings: Record<DayPeriod, (name: string) => string>;
     subtitles: Record<DayPeriod, string>;
   };
@@ -68,9 +74,12 @@ export interface UiTranslations {
   settings: {
     title: string;
     tabs: {
-      plan: string;
-      upgrade: string;
       profile: string;
+      billing: string;
+      reflection: string;
+      reminders: string;
+      privacy: string;
+      capabilities: string;
       appearance: string;
     };
     activePlanLabel: string;
@@ -107,14 +116,19 @@ export const UI_COPY: Record<AppLanguage, UiTranslations> = {
       planPrefix: 'Paket',
       languageLabel: 'Bahasa',
       settingsLabel: 'Pengaturan',
+      projectsLabel: 'Proyek',
+      newProjectPlaceholder: 'Nama proyek baru...',
+      allChatsLabel: 'Semua Riwayat',
+      ungroupedChatsLabel: 'Percakapan Umum',
+      moveToProjectLabel: 'Pindah ke Proyek',
     },
     workspace: {
       temporaryChatTooltip: 'Aktifkan Pesan Sementara',
       temporaryChatOffTooltip: 'Nonaktifkan Pesan Sementara',
       temporaryNotice:
-        'Mode Pesan Sementara aktif — percakapan ini tidak disimpan ke riwayat dan akan hilang saat ditutup.',
+        'Mode Pesan Sementara aktif — percakapan ini tidak disimpan ke riwayat dan tidak dipakai untuk memori atau pelatihan model.',
       activeModePrefix: 'Mode aktif:',
-      promptInputPlaceholder: 'Tulis pesan untuk YuFA...',
+      promptInputPlaceholder: 'Chat dengan YuFA',
       promptRefreshTooltip: 'Acak pertanyaan template',
       promptSectionLabel: 'Inspirasi pertanyaan',
       sourcesLabel: 'Tautan Sumber',
@@ -124,6 +138,7 @@ export const UI_COPY: Record<AppLanguage, UiTranslations> = {
       closeError: 'Tutup',
       editCancel: 'Batal',
       editSave: 'Simpan & Kirim Ulang',
+      intelligenceLevelLabel: 'Level Kecerdasan',
       greetings: {
         morning: (name) => `Selamat pagi, ${name}`,
         noon: (name) => `Selamat siang, ${name}`,
@@ -138,44 +153,66 @@ export const UI_COPY: Record<AppLanguage, UiTranslations> = {
       },
     },
     modeSelector: {
-      chooseTitle: 'Pilih Mode & Level',
+      chooseTitle: 'Pilih Model',
       intelligenceLevel: 'Level Kecerdasan',
       activePlan: 'Paket aktif:',
       unlockUltra: 'Buka dengan Ultra',
-      unlockAt: (plan) => `Buka di ${plan}`,
-      earthSubtitle: 'Asisten harian yang cepat, stabil, dan andal.',
+      unlockAt: (plan) => `Tersedia di ${plan}`,
+      earthSubtitle: 'Model harian untuk penulisan, ringkasan, dan penyelesaian tugas rutin.',
       earthBullets: [
-        'Jawaban rapi untuk tugas, ide, tulisan, dan pertanyaan umum',
-        'Daya cari dan cara berpikir yang seimbang',
-        'Tetap lancar berkat sistem pengalihan otak otomatis saat sibuk',
-        'Paket Max: kualitas pencarian dan penalaran naik 5%',
+        'Menangani penyusunan naskah, penjelasan materi, dan konsultasi harian secara stabil',
+        'Didukung sistem pengalihan otomatis agar tetap responsif saat beban tinggi',
+        'Level Kecepatan dan Kepintaran tersedia bagi pengguna paket Max',
       ],
       galaxyTitleSuffix: 'Galaxy 1.2 (Eksklusif Ultra)',
-      galaxySubtitle: 'Model terkuat YuFA untuk riset dan penalaran mendalam.',
+      galaxySubtitle: 'Model khusus untuk penalaran logis, perhitungan eksakta, dan penelusuran rujukan.',
       galaxyBullets: [
-        'Riset mendalam dari sumber nyata dan kredibel lengkap dengan tautan',
-        'Penalaran matematis, fisika, dan hitungan presisi dengan notasi benar',
-        'Kolaborasi multi-otak otomatis untuk ketelitian 7,5% lebih unggul',
+        'Penelusuran referensi kredibel dilengkapi tautan aktif yang dapat diverifikasi',
+        'Kalkulasi matematis, fisika, dan analisis teknis dengan notasi teratur',
+        'Tersedia secara eksklusif bagi pengguna paket Ultra',
       ],
       levels: {
-        1: { name: 'Standar', summary: 'Chat harian yang stabil dengan penalaran proporsional.' },
-        2: { name: 'Kecepatan', summary: 'Respons sangat cepat dengan akurasi tinggi.' },
-        3: { name: 'Kepintaran', summary: 'Kolaborasi penguat otak untuk analisis lebih mendalam.' },
-        4: { name: 'Penalaran', summary: 'Penalaran tingkat lanjut dan ketelitian hitungan matematis.' },
-        5: { name: 'Research Mendalam', summary: 'Semua kemampuan + riset mendalam beserta tautan sumber kredibel.' },
+        1: {
+          name: 'Standar',
+          summary:
+            'Diperuntukkan bagi tanya jawab harian, penyusunan draf ringkas, dan penjelasan konsep umum.',
+        },
+        2: {
+          name: 'Kecepatan',
+          summary:
+            'Mengutamakan waktu tanggap singkat dan jawaban padat untuk kebutuhan kerja yang serba cepat.',
+        },
+        3: {
+          name: 'Kepintaran',
+          summary:
+            'Menyusun uraian lebih rinci, membandingkan alternatif, serta meninjau persoalan secara menyeluruh.',
+        },
+        4: {
+          name: 'Penalaran',
+          summary:
+            'Menangani pembuktian logika, kalkulasi matematis, dan analisis persoalan teknis secara bertahap.',
+        },
+        5: {
+          name: 'Research Mendalam',
+          summary:
+            'Melakukan penelusuran referensi terverifikasi lintas sumber resmi beserta tautan rujukan yang aktif.',
+        },
       },
     },
     settings: {
       title: 'Pengaturan',
       tabs: {
-        plan: 'Paket & Kuota',
-        upgrade: 'Upgrade Plan',
         profile: 'Profil',
-        appearance: 'Tampilan & Akun',
+        billing: 'Penagihan',
+        reflection: 'Refleksi',
+        reminders: 'Pengingat',
+        privacy: 'Privasi & Keamanan',
+        capabilities: 'Kecerdasan',
+        appearance: 'Tema',
       },
-      activePlanLabel: 'Paket Aktif',
+      activePlanLabel: 'Status Langganan',
       expiresLabel: 'Berakhir pada:',
-      upgradeBtn: 'Upgrade Plan',
+      upgradeBtn: 'Upgrade / Beli Plan',
       cancelPlanBtn: 'Batalkan Plan',
       quotaTitle: 'Sisa Chat Hari Ini per Level',
       quotaReset: 'Reset harian pukul 00:00 WIB',
@@ -183,13 +220,13 @@ export const UI_COPY: Record<AppLanguage, UiTranslations> = {
       unlimited: 'Unlimited',
       remainingOf: (remaining, limit) => `${remaining} / ${limit} tersisa`,
       themeTitle: 'Tema Tampilan',
-      themeSystem: 'Ikuti Sistem',
-      themeLight: 'Terang',
-      themeDark: 'Gelap',
-      legalTitle: 'Dokumen Hukum',
+      themeSystem: 'Mengikuti Sistem',
+      themeLight: 'Putih / Terang',
+      themeDark: 'Gelap (Nuansa Biru)',
+      legalTitle: 'Kebijakan & Ketentuan',
       privacyPolicy: 'Kebijakan Privasi',
-      termsOfService: 'Syarat Layanan',
-      logoutBtn: 'Keluar dari Akun',
+      termsOfService: 'Syarat & Kebijakan Layanan',
+      logoutBtn: 'Keluar Akun',
     },
   },
   en: {
@@ -205,14 +242,19 @@ export const UI_COPY: Record<AppLanguage, UiTranslations> = {
       planPrefix: 'Plan',
       languageLabel: 'Language',
       settingsLabel: 'Settings',
+      projectsLabel: 'Projects',
+      newProjectPlaceholder: 'New project name...',
+      allChatsLabel: 'All Chats',
+      ungroupedChatsLabel: 'General Chats',
+      moveToProjectLabel: 'Move to Project',
     },
     workspace: {
       temporaryChatTooltip: 'Enable Temporary Chat',
       temporaryChatOffTooltip: 'Disable Temporary Chat',
       temporaryNotice:
-        'Temporary Chat active — this conversation is not saved to history and disappears when closed.',
-      activeModePrefix: 'Active mode:',
-      promptInputPlaceholder: 'Message YuFA...',
+        'Temporary Chat active — not saved to history and excluded from memory or model training.',
+      activeModePrefix: 'Active model:',
+      promptInputPlaceholder: 'Chat with YuFA',
       promptRefreshTooltip: 'Shuffle prompt templates',
       promptSectionLabel: 'Suggested prompts',
       sourcesLabel: 'Source Links',
@@ -222,6 +264,7 @@ export const UI_COPY: Record<AppLanguage, UiTranslations> = {
       closeError: 'Close',
       editCancel: 'Cancel',
       editSave: 'Save & Resend',
+      intelligenceLevelLabel: 'Intelligence Level',
       greetings: {
         morning: (name) => `Good morning, ${name}`,
         noon: (name) => `Good afternoon, ${name}`,
@@ -236,44 +279,61 @@ export const UI_COPY: Record<AppLanguage, UiTranslations> = {
       },
     },
     modeSelector: {
-      chooseTitle: 'Select Mode & Level',
+      chooseTitle: 'Select Model',
       intelligenceLevel: 'Intelligence Level',
       activePlan: 'Active plan:',
       unlockUltra: 'Unlock with Ultra',
-      unlockAt: (plan) => `Unlock in ${plan}`,
-      earthSubtitle: 'Fast, steady, and dependable everyday assistant.',
+      unlockAt: (plan) => `Requires ${plan}`,
+      earthSubtitle: 'Everyday model for drafting, summarizing, and routine inquiries.',
       earthBullets: [
-        'Clean answers for assignments, ideas, writing, and daily questions',
-        'Balanced search depth and structured reasoning',
-        'Seamless dual-engine failover when traffic is heavy or rate-limited',
-        'Max plan: +5% sharper search and reasoning quality',
+        'Handles structured writing, topic explanations, and daily consultation reliably',
+        'Automatic failover routing keeps replies steady under heavy demand',
+        'Kecepatan and Kepintaran levels open with the Max plan',
       ],
       galaxyTitleSuffix: 'Galaxy 1.2 (Ultra Exclusive)',
-      galaxySubtitle: 'YuFA’s strongest model for research and deep reasoning.',
+      galaxySubtitle: 'Dedicated model for logical proofs, exact calculation, and verified research.',
       galaxyBullets: [
-        'Deep research backed by credible real-world sources with active links',
-        'High-precision math, physics, and quantitative notation',
-        'Multi-brain collaboration for +7.5% stronger analytical accuracy',
+        'Cross-source reference lookup accompanied by active verifiable links',
+        'Stepwise math, physics, and technical analysis in structured notation',
+        'Exclusively included with the Ultra subscription plan',
       ],
       levels: {
-        1: { name: 'Standar', summary: 'Steady everyday chat with proportional reasoning.' },
-        2: { name: 'Kecepatan', summary: 'Ultra-fast responses with crisp accuracy.' },
-        3: { name: 'Kepintaran', summary: 'Dual-brain boost for deeper structured analysis.' },
-        4: { name: 'Penalaran', summary: 'Advanced reasoning and mathematical precision.' },
-        5: { name: 'Research Mendalam', summary: 'Full capabilities + deep research with credible source links.' },
+        1: {
+          name: 'Standar',
+          summary: 'Suited for daily questions, concise drafting, and general conceptual clarity.',
+        },
+        2: {
+          name: 'Kecepatan',
+          summary: 'Prioritizes rapid response times and compact answers for fast workflows.',
+        },
+        3: {
+          name: 'Kepintaran',
+          summary: 'Provides thorough breakdowns, option comparisons, and structured evaluations.',
+        },
+        4: {
+          name: 'Penalaran',
+          summary: 'Handles formal logic, mathematical computation, and technical problem solving.',
+        },
+        5: {
+          name: 'Research Mendalam',
+          summary: 'Conducts multi-source verification across official references with active links.',
+        },
       },
     },
     settings: {
       title: 'Settings',
       tabs: {
-        plan: 'Plan & Quota',
-        upgrade: 'Upgrade Plan',
         profile: 'Profile',
-        appearance: 'Appearance & Account',
+        billing: 'Billing & Plan',
+        reflection: 'Reflection',
+        reminders: 'Reminders',
+        privacy: 'Privacy & Security',
+        capabilities: 'Capabilities',
+        appearance: 'Theme',
       },
-      activePlanLabel: 'Active Plan',
+      activePlanLabel: 'Subscription Status',
       expiresLabel: 'Expires on:',
-      upgradeBtn: 'Upgrade Plan',
+      upgradeBtn: 'Upgrade / Buy Plan',
       cancelPlanBtn: 'Cancel Plan',
       quotaTitle: 'Remaining Daily Chats by Level',
       quotaReset: 'Resets daily at 00:00 WIB',
@@ -281,12 +341,12 @@ export const UI_COPY: Record<AppLanguage, UiTranslations> = {
       unlimited: 'Unlimited',
       remainingOf: (remaining, limit) => `${remaining} / ${limit} left`,
       themeTitle: 'Appearance Theme',
-      themeSystem: 'System',
-      themeLight: 'Light',
-      themeDark: 'Dark',
-      legalTitle: 'Legal Documents',
+      themeSystem: 'Follow System',
+      themeLight: 'Light / White',
+      themeDark: 'Dark (Blue Tint)',
+      legalTitle: 'Policies & Terms',
       privacyPolicy: 'Privacy Policy',
-      termsOfService: 'Terms of Service',
+      termsOfService: 'Terms & Conditions',
       logoutBtn: 'Sign Out',
     },
   },
@@ -303,13 +363,18 @@ export const UI_COPY: Record<AppLanguage, UiTranslations> = {
       planPrefix: '方案',
       languageLabel: '语言',
       settingsLabel: '设置',
+      projectsLabel: '项目文件夹',
+      newProjectPlaceholder: '新项目名称...',
+      allChatsLabel: '全部记录',
+      ungroupedChatsLabel: '常规对话',
+      moveToProjectLabel: '移动到项目',
     },
     workspace: {
       temporaryChatTooltip: '开启临时对话',
       temporaryChatOffTooltip: '关闭临时对话',
-      temporaryNotice: '临时对话已开启 — 本次对话不会保存至历史记录，关闭后即清除。',
-      activeModePrefix: '当前模式：',
-      promptInputPlaceholder: '给 YuFA 发送消息...',
+      temporaryNotice: '临时对话已开启 — 不会保存历史记录，也不会用于记忆或模型训练。',
+      activeModePrefix: '当前模型：',
+      promptInputPlaceholder: '与 YuFA 对话',
       promptRefreshTooltip: '换一批模板问题',
       promptSectionLabel: '推荐提问模板',
       sourcesLabel: '参考来源',
@@ -319,6 +384,7 @@ export const UI_COPY: Record<AppLanguage, UiTranslations> = {
       closeError: '关闭',
       editCancel: '取消',
       editSave: '保存并重发',
+      intelligenceLevelLabel: '智能等级',
       greetings: {
         morning: (name) => `早上好，${name}`,
         noon: (name) => `中午好，${name}`,
@@ -333,44 +399,46 @@ export const UI_COPY: Record<AppLanguage, UiTranslations> = {
       },
     },
     modeSelector: {
-      chooseTitle: '选择模式与等级',
+      chooseTitle: '选择模型',
       intelligenceLevel: '智能等级',
       activePlan: '当前方案：',
       unlockUltra: '升级 Ultra 解锁',
-      unlockAt: (plan) => `需 ${plan} 方案解锁`,
-      earthSubtitle: '快速、稳定、可靠的日常智能助手。',
+      unlockAt: (plan) => `需 ${plan} 方案`,
+      earthSubtitle: '适用于日常撰写、内容归纳与常规事务的稳定模型。',
       earthBullets: [
-        '高效完成学习任务、创意构思、写作润色与日常问答',
-        '搜索深度与逻辑推理保持平衡',
-        '繁忙或限流时自动切换备用大脑，保持流畅体验',
-        'Max 方案：搜索与推理质量提升 5%',
+        '稳定处理日常问答、文稿起草与知识梳理任务',
+        '支持自动切换保障，高负载时段依然保持流畅',
+        'Max 方案解锁 Kecepatan 与 Kepintaran 等级',
       ],
       galaxyTitleSuffix: 'Galaxy 1.2（Ultra 专属）',
-      galaxySubtitle: 'YuFA 最强模型，专为深度研究与高阶推理打造。',
+      galaxySubtitle: '专为逻辑推演、精确计算与权威文献检索打造的进阶模型。',
       galaxyBullets: [
-        '基于真实权威来源的深度研究，并附带可点击参考链接',
-        '高精度的数学、物理与定量公式推导',
-        '多引擎协同思考，分析准确度提升 7.5%',
+        '检索权威可信来源并附带可直接访问的参考链接',
+        '以严谨符号分步处理数学、物理与技术演算问题',
+        'Ultra 订阅方案专属开放',
       ],
       levels: {
-        1: { name: 'Standar', summary: '稳定的日常对话与均衡推理。' },
-        2: { name: 'Kecepatan', summary: '极速响应且保持高准确度。' },
-        3: { name: 'Kepintaran', summary: '双引擎协同增强，带来更深入的结构化分析。' },
-        4: { name: 'Penalaran', summary: '高阶逻辑推理与严谨数学计算。' },
-        5: { name: 'Research Mendalam', summary: '全能表现 + 附带可信来源链接的深度研究。' },
+        1: { name: 'Standar', summary: '适合日常问答、精简草稿与常规概念梳理。' },
+        2: { name: 'Kecepatan', summary: '优先保证快速响应与简洁明了的结果输出。' },
+        3: { name: 'Kepintaran', summary: '提供更细致的逻辑拆解、方案比较与综合评估。' },
+        4: { name: 'Penalaran', summary: '分步完成形式推理、数学演算与复杂技术分析。' },
+        5: { name: 'Research Mendalam', summary: '跨权威来源核实资料并附上有效参考链接。' },
       },
     },
     settings: {
       title: '设置',
       tabs: {
-        plan: '方案与额度',
-        upgrade: '升级方案',
         profile: '个人资料',
-        appearance: '外观与账号',
+        billing: '账单与订阅',
+        reflection: '30天回顾',
+        reminders: '休息提醒',
+        privacy: '隐私与安全',
+        capabilities: '智能与能力',
+        appearance: '主题外观',
       },
-      activePlanLabel: '当前方案',
+      activePlanLabel: '订阅状态',
       expiresLabel: '到期时间：',
-      upgradeBtn: '升级方案',
+      upgradeBtn: '升级 / 购买方案',
       cancelPlanBtn: '取消方案',
       quotaTitle: '今日各等级剩余对话次数',
       quotaReset: '每日 00:00 WIB 重置',
@@ -379,9 +447,9 @@ export const UI_COPY: Record<AppLanguage, UiTranslations> = {
       remainingOf: (remaining, limit) => `剩余 ${remaining} / ${limit}`,
       themeTitle: '界面主题',
       themeSystem: '跟随系统',
-      themeLight: '浅色',
-      themeDark: '深色',
-      legalTitle: '法律条款',
+      themeLight: '浅色 / 亮白',
+      themeDark: '深色（蓝色调）',
+      legalTitle: '政策与条款',
       privacyPolicy: '隐私政策',
       termsOfService: '服务条款',
       logoutBtn: '退出登录',

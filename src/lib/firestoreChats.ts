@@ -16,6 +16,7 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import type {
+  AdaptationStyle,
   AiLevelId,
   AiMode,
   ChatMessage,
@@ -26,12 +27,12 @@ import type {
   UserProfile,
 } from '../types';
 
-function tsToMs(val: unknown): number {
+function tsToMs(val: unknown, fallbackMs: number): number {
   if (val instanceof Timestamp) return val.toMillis();
   if (typeof (val as { toMillis?: () => number })?.toMillis === 'function') {
     return (val as { toMillis: () => number }).toMillis();
   }
-  return Date.now();
+  return fallbackMs;
 }
 
 export function generateSafeId(): string {
@@ -41,12 +42,30 @@ export function generateSafeId(): string {
   return `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
+export function generateOrderedMessageId(role: 'user' | 'assistant'): string {
+  const tsPart = Date.now().toString(36).padStart(9, '0');
+  const rolePart = role === 'user' ? '0' : '1';
+  const randPart =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 12)
+      : Math.random().toString(36).slice(2, 12);
+  return `${tsPart}_${rolePart}_${randPart}`;
+}
+
 export function deriveAutoChatTitle(firstMessage: string): string {
   const cleaned = firstMessage.replace(/\s+/g, ' ').trim();
   if (!cleaned) return 'Percakapan Baru';
   if (cleaned.length <= 52) return cleaned;
   return `${cleaned.slice(0, 49).trimEnd()}...`;
 }
+
+const VALID_ADAPTATION_STYLES = new Set<AdaptationStyle>([
+  'balanced',
+  'empathetic',
+  'concise',
+  'analytical',
+  'creative',
+]);
 
 export async function getUserProfileDoc(uid: string): Promise<UserProfile | null> {
   const path = `users/${uid}`;
@@ -55,6 +74,13 @@ export async function getUserProfileDoc(uid: string): Promise<UserProfile | null
     if (!snap.exists()) return null;
     const d = snap.data();
     const exp = d.planExpiresAt instanceof Timestamp ? d.planExpiresAt.toDate().toISOString() : null;
+
+    const styleCandidate: AdaptationStyle =
+      typeof d.adaptationStyle === 'string' &&
+      VALID_ADAPTATION_STYLES.has(d.adaptationStyle as AdaptationStyle)
+        ? (d.adaptationStyle as AdaptationStyle)
+        : 'balanced';
+
     return {
       uid: String(d.uid ?? uid),
       email: String(d.email ?? ''),
@@ -64,6 +90,10 @@ export async function getUserProfileDoc(uid: string): Promise<UserProfile | null
       gender: d.gender ?? 'Memilih tidak menyebutkan',
       personality: String(d.personality ?? ''),
       themePreference: (d.themePreference ?? 'system') as ThemePreference,
+      adaptationEnabled: typeof d.adaptationEnabled === 'boolean' ? d.adaptationEnabled : true,
+      adaptationStyle: styleCandidate,
+      adaptationFocus: typeof d.adaptationFocus === 'string' ? d.adaptationFocus : '',
+      learnFromChat: typeof d.learnFromChat === 'boolean' ? d.learnFromChat : true,
       plan: d.plan ?? 'Basic',
       planExpiresAt: exp,
     };
@@ -108,19 +138,39 @@ export async function updateProfileFieldsDoc(
   patch: Partial<
     Pick<
       UserProfile,
-      'nickname' | 'photoURL' | 'birthDate' | 'gender' | 'personality' | 'themePreference'
+      | 'nickname'
+      | 'photoURL'
+      | 'birthDate'
+      | 'gender'
+      | 'personality'
+      | 'themePreference'
+      | 'adaptationEnabled'
+      | 'adaptationStyle'
+      | 'adaptationFocus'
+      | 'learnFromChat'
     >
   >
 ): Promise<void> {
   const path = `users/${uid}`;
+  const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (patch.nickname !== undefined) payload.nickname = patch.nickname.trim().slice(0, 50);
+  if (patch.photoURL !== undefined) {
+    const cleanPhoto = patch.photoURL.trim();
+    if (cleanPhoto.length <= 1000) {
+      payload.photoURL = cleanPhoto;
+    }
+  }
+  if (patch.birthDate !== undefined) payload.birthDate = patch.birthDate;
+  if (patch.gender !== undefined) payload.gender = patch.gender;
+  if (patch.personality !== undefined) payload.personality = patch.personality.trim().slice(0, 200);
+  if (patch.themePreference !== undefined) payload.themePreference = patch.themePreference;
+
+  // Adaptation settings and oversized gallery data-URL photos are persisted via /api/profile/sync
+  if (Object.keys(payload).length <= 1) {
+    return;
+  }
+
   try {
-    const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
-    if (patch.nickname !== undefined) payload.nickname = patch.nickname.trim().slice(0, 50);
-    if (patch.photoURL !== undefined) payload.photoURL = patch.photoURL.trim().slice(0, 1000);
-    if (patch.birthDate !== undefined) payload.birthDate = patch.birthDate;
-    if (patch.gender !== undefined) payload.gender = patch.gender;
-    if (patch.personality !== undefined) payload.personality = patch.personality.trim().slice(0, 200);
-    if (patch.themePreference !== undefined) payload.themePreference = patch.themePreference;
     await updateDoc(doc(db, 'users', uid), payload);
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
@@ -136,6 +186,7 @@ export function subscribeUserChats(
   return onSnapshot(
     q,
     (snap) => {
+      const snapshotNow = Date.now();
       const list: ChatThread[] = snap.docs
         .map((d) => {
           const data = d.data();
@@ -145,8 +196,8 @@ export function subscribeUserChats(
             title: String(data.title ?? 'Percakapan'),
             lastMode: (data.lastMode === 'galaxy' ? 'galaxy' : 'earth') as AiMode,
             lastLevel: Number(data.lastLevel ?? 1) as AiLevelId,
-            createdAtMs: tsToMs(data.createdAt),
-            updatedAtMs: tsToMs(data.updatedAt),
+            createdAtMs: tsToMs(data.createdAt, snapshotNow),
+            updatedAtMs: tsToMs(data.updatedAt, snapshotNow),
           };
         })
         .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
@@ -171,6 +222,7 @@ export function subscribeChatMessages(
   return onSnapshot(
     q,
     (snap) => {
+      const snapshotNow = Date.now();
       const list: ChatMessage[] = snap.docs
         .map((d) => {
           const data = d.data();
@@ -184,11 +236,16 @@ export function subscribeChatMessages(
             level: Number(data.level ?? 1) as AiLevelId,
             feedback: (data.feedback ?? 'none') as FeedbackState,
             sources: Array.isArray(data.sources) ? (data.sources as SourceLink[]) : [],
-            createdAtMs: tsToMs(data.createdAt),
-            updatedAtMs: tsToMs(data.updatedAt),
+            createdAtMs: tsToMs(data.createdAt, snapshotNow),
+            updatedAtMs: tsToMs(data.updatedAt, snapshotNow),
           };
         })
-        .sort((a, b) => a.createdAtMs - b.createdAtMs);
+        .sort((a, b) => {
+          const timeDiff = a.createdAtMs - b.createdAtMs;
+          if (timeDiff !== 0) return timeDiff;
+          if (a.role !== b.role) return a.role === 'user' ? -1 : 1;
+          return a.id.localeCompare(b.id);
+        });
       onData(list);
     },
     (err) => {

@@ -19,7 +19,7 @@
         },
         "photoURL": {
           "type": "string",
-          "maxLength": 1000
+          "maxLength": 40000
         },
         "nickname": {
           "type": "string",
@@ -46,6 +46,21 @@
           "type": "string",
           "enum": ["system", "light", "dark"],
           "maxLength": 16
+        },
+        "adaptationEnabled": {
+          "type": "boolean"
+        },
+        "adaptationStyle": {
+          "type": "string",
+          "enum": ["balanced", "empathetic", "concise", "analytical", "creative"],
+          "maxLength": 24
+        },
+        "adaptationFocus": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "learnFromChat": {
+          "type": "boolean"
         },
         "plan": {
           "type": "string",

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { motion } from 'motion/react';
 import { GENDER_OPTIONS, PERSONALITY_PRESETS } from '../lib/constants';
 import type { UserProfile } from '../types';
+import { LegalModal, type LegalDocType } from './LegalModal';
 
 interface OnboardingViewProps {
   email: string;
@@ -9,9 +10,11 @@ interface OnboardingViewProps {
   photoURL: string;
   onComplete: (data: {
     nickname: string;
+    fullName?: string;
     birthDate: string;
     gender: UserProfile['gender'];
     personality: string;
+    policyAcceptedAt: string;
   }) => Promise<void>;
   onLogout: () => Promise<void>;
 }
@@ -24,10 +27,13 @@ export function OnboardingView({
   onLogout,
 }: OnboardingViewProps) {
   const [nickname, setNickname] = useState(defaultNickname.slice(0, 50));
+  const [fullName, setFullName] = useState('');
   const [birthDate, setBirthDate] = useState('');
   const [gender, setGender] = useState<UserProfile['gender']>('Memilih tidak menyebutkan');
   const [selectedPreset, setSelectedPreset] = useState<string>(PERSONALITY_PRESETS[0]);
   const [customPersonality, setCustomPersonality] = useState('');
+  const [policyAccepted, setPolicyAccepted] = useState(false);
+  const [legalPreview, setLegalPreview] = useState<LegalDocType | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -52,14 +58,22 @@ export function OnboardingView({
       setError('Pilih atau tuliskan gaya interaksi yang Anda inginkan.');
       return;
     }
+    if (!policyAccepted) {
+      setError(
+        'Anda wajib mencentang persetujuan Kebijakan Layanan & Privasi YuFA sebelum melanjutkan.'
+      );
+      return;
+    }
 
     setSaving(true);
     try {
       await onComplete({
         nickname: cleanNickname,
+        fullName: fullName.trim() || undefined,
         birthDate,
         gender,
         personality,
+        policyAcceptedAt: new Date().toISOString(),
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menyimpan profil.');
@@ -68,12 +82,12 @@ export function OnboardingView({
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-[#09101d] px-4 py-8">
+    <div className="min-h-dvh flex items-center justify-center bg-slate-50 dark:bg-[#09101d] px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
       <motion.div
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-        className="yufa-liquid-glass w-full max-w-lg rounded-2xl p-6 sm:p-8 space-y-6"
+        className="yufa-liquid-glass w-full max-w-lg rounded-2xl p-6 sm:p-8 space-y-5"
       >
         <div className="flex items-center justify-between gap-4">
           <div className="min-w-0">
@@ -108,29 +122,49 @@ export function OnboardingView({
             </div>
           )}
           <div className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-            Foto profil diambil otomatis dari akun Google Anda dan dapat diubah kapan saja di
-            Pengaturan.
+            Foto profil awal diambil dari akun Google Anda dan dapat diganti atau dihapus kapan saja
+            melalui Pengaturan &gt; Profil.
           </div>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-1.5">
-            <label
-              htmlFor="onb-nickname"
-              className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
-            >
-              Nama Panggilan
-            </label>
-            <input
-              id="onb-nickname"
-              type="text"
-              required
-              maxLength={50}
-              value={nickname}
-              onChange={(e) => setNickname(e.target.value)}
-              placeholder="Contoh: Budi, Sinta"
-              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="onb-nickname"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+              >
+                Nama Panggilan *
+              </label>
+              <input
+                id="onb-nickname"
+                type="text"
+                required
+                maxLength={50}
+                value={nickname}
+                onChange={(e) => setNickname(e.target.value)}
+                placeholder="Contoh: Budi, Sinta"
+                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="onb-fullname"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+              >
+                Nama Lengkap (Opsional)
+              </label>
+              <input
+                id="onb-fullname"
+                type="text"
+                maxLength={100}
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Opsional"
+                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -139,7 +173,7 @@ export function OnboardingView({
                 htmlFor="onb-dob"
                 className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
               >
-                Tanggal Lahir
+                Tanggal Lahir *
               </label>
               <input
                 id="onb-dob"
@@ -218,6 +252,40 @@ export function OnboardingView({
             )}
           </div>
 
+          {/* Mandatory Policy & Privacy Agreement Checkbox */}
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/45 p-3.5 space-y-2">
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={policyAccepted}
+                onChange={(e) => setPolicyAccepted(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 shrink-0 cursor-pointer"
+              />
+              <span className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                Saya menyetujui{' '}
+                <button
+                  type="button"
+                  onClick={() => setLegalPreview('terms')}
+                  className="text-blue-600 dark:text-blue-400 font-semibold hover:underline cursor-pointer"
+                >
+                  Kebijakan Layanan
+                </button>{' '}
+                dan{' '}
+                <button
+                  type="button"
+                  onClick={() => setLegalPreview('privacy')}
+                  className="text-blue-600 dark:text-blue-400 font-semibold hover:underline cursor-pointer"
+                >
+                  Kebijakan Privasi
+                </button>{' '}
+                YuFA AI, termasuk aturan pembatasan akun jika terjadi pelanggaran, perlindungan
+                pengguna di bawah usia 18 tahun, serta pemanfaatan percakapan reguler non-privasi
+                untuk peningkatan kualitas model AI YuFA. YuFA menjaga kerahasiaan data terdaftar,
+                tidak menyalahgunakannya, dan melindungi percakapan pribadi serta Pesan Sementara.
+              </span>
+            </label>
+          </div>
+
           {error && (
             <div
               role="alert"
@@ -236,6 +304,8 @@ export function OnboardingView({
           </button>
         </form>
       </motion.div>
+
+      {legalPreview && <LegalModal docType={legalPreview} onClose={() => setLegalPreview(null)} />}
     </div>
   );
 }

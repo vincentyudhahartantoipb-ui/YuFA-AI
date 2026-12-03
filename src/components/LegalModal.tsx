@@ -13,16 +13,17 @@ export function LegalModal({ docType, onClose }: LegalModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="legal-modal-title"
     >
       <motion.div
-        initial={{ opacity: 0, y: 8, scale: 0.985 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 6, scale: 0.985 }}
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: 8 }}
         transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
+        style={{ willChange: 'transform, opacity' }}
         className="yufa-liquid-glass w-full max-w-xl max-h-[85vh] flex flex-col rounded-2xl overflow-hidden"
       >
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200/70 dark:border-slate-800/70">
@@ -30,7 +31,7 @@ export function LegalModal({ docType, onClose }: LegalModalProps) {
             id="legal-modal-title"
             className="text-base font-semibold text-slate-900 dark:text-slate-100"
           >
-            {isPrivacy ? 'Kebijakan Privasi YuFA' : 'Syarat Layanan YuFA'}
+            {isPrivacy ? 'Kebijakan Privasi YuFA AI' : 'Syarat & Kebijakan Layanan YuFA AI'}
           </h2>
           <button
             type="button"
@@ -46,73 +47,82 @@ export function LegalModal({ docType, onClose }: LegalModalProps) {
           {isPrivacy ? (
             <>
               <p>
-                YuFA menghargai privasi Anda. Dokumen ini menjelaskan bagaimana informasi akun dan
-                percakapan Anda dikelola saat menggunakan layanan YuFA.
+                YuFA AI berkomitmen menjaga kerahasiaan data pengguna, tidak menyalahgunakan
+                informasi akun terdaftar, serta melindungi percakapan yang bersifat pribadi maupun
+                sensitif.
               </p>
               <div className="space-y-1.5">
                 <h3 className="font-semibold text-slate-900 dark:text-slate-100">
-                  1. Data yang Dikumpulkan
+                  1. Perlindungan Data Terdaftar & Privasi Chat
                 </h3>
                 <p>
-                  Kami menyimpan informasi profil yang Anda berikan saat pendaftaran (nama panggilan,
-                  tanggal lahir, gender, preferensi gaya interaksi, alamat email Google, dan foto
-                  profil) serta riwayat percakapan reguler agar Anda dapat mengaksesnya kembali.
+                  Informasi profil seperti alamat email, nama panggilan, nama lengkap (opsional),
+                  tanggal lahir, foto profil, dan preferensi interaksi dikelola secara aman semata
+                  untuk pengoperasian layanan YuFA AI dan tidak diperjualbelikan atau disalahgunakan.
+                  Fitur Kunci Chat 6 karakter tersedia untuk membatasi akses percakapan oleh pihak
+                  lain.
                 </p>
               </div>
               <div className="space-y-1.5">
                 <h3 className="font-semibold text-slate-900 dark:text-slate-100">
-                  2. Pesan Sementara
+                  2. Pelatihan Model AI & Pesan Sementara
                 </h3>
                 <p>
-                  Saat fitur Pesan Sementara diaktifkan, isi percakapan hanya berada di memori sesi
-                  aktif dan tidak disimpan ke riwayat basis data. Kuota harian tetap dihitung sesuai
-                  paket aktif Anda.
+                  Percakapan reguler yang tidak ditandai sebagai privasi atau Pesan Sementara dapat
+                  digunakan untuk peningkatan mutu dan pelatihan model AI YuFA. Percakapan dalam mode
+                  Pesan Sementara tidak disimpan ke riwayat server, tidak dimasukkan ke memori
+                  refleksi, dan dikecualikan dari pelatihan model.
                 </p>
               </div>
               <div className="space-y-1.5">
                 <h3 className="font-semibold text-slate-900 dark:text-slate-100">
-                  3. Keamanan & Perlindungan Usia
+                  3. Pengaturan Memori & Topik Sensitif
                 </h3>
                 <p>
-                  Tanggal lahir digunakan untuk menyesuaikan gaya bahasa serta menjaga keamanan
-                  konten bagi pengguna di bawah 18 tahun. Data Anda tidak diperjualbelikan kepada
-                  pihak mana pun.
+                  Melalui Pengaturan Kecerdasan, Anda memiliki kendali penuh untuk mengaktifkan atau
+                  mematikan pembuatan memori otomatis maupun penyimpanan memori bertopik sensitif
+                  (seperti kondisi kesehatan atau keyakinan/agama), serta dapat menghapusnya kapan
+                  saja.
                 </p>
               </div>
             </>
           ) : (
             <>
               <p>
-                Dengan mengakses atau menggunakan YuFA, Anda menyetujui ketentuan penggunaan layanan
-                berikut ini.
+                Dengan mendaftar dan menggunakan YuFA AI, Anda menyetujui ketentuan layanan yang
+                berlaku demi menjaga keamanan serta kenyamanan seluruh pengguna.
               </p>
               <div className="space-y-1.5">
                 <h3 className="font-semibold text-slate-900 dark:text-slate-100">
-                  1. Penggunaan yang Bertanggung Jawab
+                  1. Kebijakan Pelanggaran & Pembatasan Akun Otomatis
                 </h3>
                 <p>
-                  YuFA tidak boleh digunakan untuk aktivitas ilegal, penyebaran konten berbahaya,
-                  pelecehan, maupun upaya menyalahgunakan batas laju dan kuota sistem.
+                  Pengguna dilarang menyampaikan kata-kata kasar yang melecehkan, ancaman kekerasan,
+                  atau penyalahgunaan sistem. Sistem moderasi YuFA memberikan hingga 10 kali
+                  peringatan sebelum membatasi akun (banned) secara otomatis dalam jangka waktu
+                  tertentu. Admin berhak meninjau maupun mencabut pembatasan tersebut melalui Panel
+                  Admin.
                 </p>
               </div>
               <div className="space-y-1.5">
                 <h3 className="font-semibold text-slate-900 dark:text-slate-100">
-                  2. Paket, Kuota, dan Kode Upgrade
+                  2. Batasan Usia di Bawah 18 Tahun
                 </h3>
                 <p>
-                  Kuota harian dihitung per pengguna sesuai paket aktif (Basic, Max, atau Ultra) dan
-                  direset setiap pukul 00:00 WIB. Kode upgrade bersifat unik untuk satu kali penukaran
-                  dan memiliki masa berlaku tertentu.
+                  Pengguna yang mendaftarkan tanggal lahir di bawah usia 18 tahun akan mendapatkan
+                  pembatasan dan penyesuaian keamanan konten secara otomatis guna memastikan interaksi
+                  tetap aman dan sesuai usia.
                 </p>
               </div>
               <div className="space-y-1.5">
                 <h3 className="font-semibold text-slate-900 dark:text-slate-100">
-                  3. Ketepatan Informasi
+                  3. Langganan Paket, Pembatalan, dan Ketepatan Informasi
                 </h3>
                 <p>
-                  YuFA berusaha memberikan jawaban yang akurat, namun pengguna tetap disarankan
-                  melakukan verifikasi mandiri untuk keputusan kritis di bidang medis, hukum, atau
-                  keuangan.
+                  Jika paket berbayar (Max atau Ultra) dibatalkan oleh pengguna, sisa masa berlaku
+                  tetap berjalan penuh hingga tanggal berakhir yang tercatat. YuFA berupaya menyajikan
+                  informasi yang tepat, namun verifikasi mandiri tetap disarankan untuk keputusan
+                  medis, hukum, atau keuangan.
                 </p>
               </div>
             </>

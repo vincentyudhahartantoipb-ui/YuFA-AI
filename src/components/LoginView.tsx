@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { motion } from 'motion/react';
+import { BrandLogo } from './BrandLogo';
 import { LegalModal, type LegalDocType } from './LegalModal';
 import { YuFAWordmark } from './YuFAWordmark';
 
@@ -22,15 +23,16 @@ export function LoginView({ onGoogleLogin, authError }: LoginViewProps) {
   };
 
   return (
-    <div className="min-h-screen flex flex-col justify-between bg-slate-50 dark:bg-[#09101d] px-4 py-8">
+    <div className="min-h-dvh flex flex-col justify-between bg-slate-50 dark:bg-[#09101d] px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
       <div className="flex-1 flex items-center justify-center">
         <motion.div
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
           className="yufa-liquid-glass w-full max-w-md rounded-2xl p-7 sm:p-9 space-y-7"
         >
           <div className="flex flex-col items-center text-center space-y-4">
+            <BrandLogo size="lg" />
             <div className="space-y-3">
               <h1 className="flex justify-center">
                 <YuFAWordmark size="xl" />

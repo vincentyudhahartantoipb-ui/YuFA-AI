@@ -41,35 +41,35 @@ export const SERVER_CONFIG = {
       name: 'Standar',
       mode: 'earth',
       minPlan: 'Basic',
-      description: 'Chat harian yang stabil dengan penalaran proporsional.',
+      description: 'Diperuntukkan bagi tanya jawab harian, penyusunan draf ringkas, dan penjelasan konsep umum.',
     },
     2: {
       id: 2,
       name: 'Kecepatan',
       mode: 'earth',
       minPlan: 'Max',
-      description: 'Respons sangat cepat dengan akurasi dan struktur rapi.',
+      description: 'Mengutamakan waktu tanggap singkat dan jawaban padat untuk kebutuhan kerja yang serba cepat.',
     },
     3: {
       id: 3,
       name: 'Kepintaran',
       mode: 'earth',
       minPlan: 'Max',
-      description: 'Gabungan Kecepatan dan Kepintaran untuk analisis mendalam.',
+      description: 'Menyusun uraian lebih rinci, membandingkan alternatif, serta meninjau persoalan secara menyeluruh.',
     },
     4: {
       id: 4,
       name: 'Penalaran',
       mode: 'galaxy',
       minPlan: 'Ultra',
-      description: 'Penalaran tingkat lanjut dan ketelitian hitungan matematis.',
+      description: 'Menangani pembuktian logika, kalkulasi matematis, dan analisis persoalan teknis secara bertahap.',
     },
     5: {
       id: 5,
       name: 'Research Mendalam',
       mode: 'galaxy',
       minPlan: 'Ultra',
-      description: 'Riset menyeluruh dari sumber kredibel dengan tautan aktif.',
+      description: 'Melakukan penelusuran referensi terverifikasi lintas sumber resmi beserta tautan rujukan yang aktif.',
     },
   } as Record<AiLevelId, LevelConfig>,
 
@@ -100,9 +100,9 @@ export const SERVER_CONFIG = {
 
   // Ordered Gemini fallback chains for YuFA Earth 1.0
   EARTH_MODELS: {
-    1: ['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'],
-    2: ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'],
-    3: ['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'],
+    1: ['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-2.5-flash'],
+    2: ['gemini-3.1-flash-lite', 'gemini-4-hydrogen', 'gemini-2.5-flash'],
+    3: ['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-2.5-flash'],
   } as Record<1 | 2 | 3, string[]>,
 
   // Ordered OpenRouter models for YuFA Earth 1.0 (when OPENROUTER_EARTH_API_KEY is set)
@@ -122,7 +122,7 @@ export const SERVER_CONFIG = {
   GALAXY_RESEARCH_FALLBACK_MODELS: [
     'gemini-4-hydrogen',
     'gemini-3.1-flash-lite',
-    'gemini-3.5-flash-lite',
+    'gemini-2.5-flash',
   ],
 
   TUNING: {
@@ -158,9 +158,34 @@ export const SERVER_CONFIG = {
     },
   },
 
+  MODERATION: {
+    MAX_WARNINGS: 10,
+    AUTO_BAN_DAYS_WARNING_LIMIT: 7,
+    AUTO_BAN_DAYS_SEVERE: 14,
+  },
+
   LIMITS: {
     MAX_HISTORY_MESSAGES: 30,
     MAX_MESSAGE_CHARS: 16000,
     MIN_ADULT_AGE: 18,
+    MAX_MEMORIES: 15,
+    MAX_MEMORY_CHARS: 140,
+    MAX_REFLECTION_CHARS: 680,
   },
 } as const;
+
+export function getAdminEmailSet(): Set<string> {
+  const raw = process.env.ADMIN_EMAILS ?? '';
+  return new Set(
+    raw
+      .replace(/^['"]|['"]$/g, '')
+      .split(/[,;\s]+/)
+      .map((s) => s.trim().replace(/^['"]|['"]$/g, '').toLowerCase())
+      .filter(Boolean)
+  );
+}
+
+export function isAdminEmail(email?: string | null): boolean {
+  if (!email) return false;
+  return getAdminEmailSet().has(email.trim().toLowerCase());
+}

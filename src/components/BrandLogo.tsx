@@ -1,17 +1,27 @@
 import { useState } from 'react';
 
 interface BrandLogoProps {
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'xl';
   className?: string;
 }
+
+export const YUFA_LOGO_SRC =
+  '/assets/aistudio/file_00000000c3c48211a44099fbe1a5ecea_8bcbbebf.png';
 
 export function BrandLogo({ size = 'md', className = '' }: BrandLogoProps) {
   const [imgError, setImgError] = useState(false);
 
   const dims =
-    size === 'sm' ? 'h-8 w-8' : size === 'lg' ? 'h-14 w-14' : 'h-10 w-10';
+    size === 'sm'
+      ? 'h-8 w-8'
+      : size === 'lg'
+      ? 'h-14 w-14'
+      : size === 'xl'
+      ? 'h-20 w-20'
+      : 'h-10 w-10';
 
-  const radius = size === 'lg' ? 'rounded-2xl' : 'rounded-xl';
+  const radius =
+    size === 'xl' ? 'rounded-[22px]' : size === 'lg' ? 'rounded-2xl' : 'rounded-xl';
 
   if (imgError) {
     return (
@@ -25,13 +35,17 @@ export function BrandLogo({ size = 'md', className = '' }: BrandLogoProps) {
   }
 
   return (
-    <div className={`${dims} ${radius} ${className} overflow-hidden bg-[#030712] shrink-0`}>
+    <div
+      className={`${dims} ${radius} ${className} overflow-hidden bg-black shrink-0 shadow-[0_10px_28px_-10px_rgba(37,99,235,0.45)]`}
+    >
       <img
-        src="/logo.png"
+        src={YUFA_LOGO_SRC}
         alt="YuFA"
-        referrerPolicy="no-referrer"
+        loading="eager"
+        decoding="sync"
+        draggable={false}
         onError={() => setImgError(true)}
-        className="w-full h-full object-cover scale-[1.15]"
+        className="w-full h-full object-cover scale-[1.18] select-none"
       />
     </div>
   );

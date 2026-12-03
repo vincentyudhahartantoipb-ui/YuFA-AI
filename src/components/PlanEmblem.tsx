@@ -28,6 +28,7 @@ interface PlanEmblemProps {
   size?: 'sm' | 'md' | 'lg';
   className?: string;
   onTrigger?: () => void;
+  interactive?: boolean;
 }
 
 export function PlanEmblem({
@@ -35,6 +36,7 @@ export function PlanEmblem({
   size = 'sm',
   className = '',
   onTrigger,
+  interactive = true,
 }: PlanEmblemProps) {
   const [pulseKey, setPulseKey] = useState(0);
   const shouldReduceMotion = useReducedMotion();
@@ -82,14 +84,8 @@ export function PlanEmblem({
     };
   };
 
-  return (
-    <button
-      type="button"
-      onClick={handleClick}
-      aria-label={`${asset.label}`}
-      title={asset.label}
-      className={`relative inline-flex items-center justify-center shrink-0 rounded-xl select-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-transform duration-150 hover:scale-105 active:scale-95 ${sizeClass} ${className}`}
-    >
+  const innerContent = (
+    <>
       {/* Lightweight compositor-only ring pulse on tap */}
       {pulseKey > 0 && !shouldReduceMotion && (
         <motion.span
@@ -126,6 +122,29 @@ export function PlanEmblem({
           />
         )}
       </motion.div>
+    </>
+  );
+
+  if (!interactive) {
+    return (
+      <span
+        aria-hidden="true"
+        className={`relative inline-flex items-center justify-center shrink-0 rounded-xl select-none ${sizeClass} ${className}`}
+      >
+        {innerContent}
+      </span>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={handleClick}
+      aria-label={`${asset.label}`}
+      title={asset.label}
+      className={`relative inline-flex items-center justify-center shrink-0 rounded-xl select-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-transform duration-150 hover:scale-105 active:scale-95 ${sizeClass} ${className}`}
+    >
+      {innerContent}
     </button>
   );
 }

@@ -1,18 +1,27 @@
 import { deleteUser, onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { AnimatePresence } from 'motion/react';
+import { AnimatePresence, MotionConfig } from 'motion/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AdminModal } from './components/AdminModal';
+import { BannedModal } from './components/BannedModal';
 import { BrandLogo } from './components/BrandLogo';
+import { ChatLockGate } from './components/ChatLockGate';
 import { ChatSidebar } from './components/ChatSidebar';
 import { ChatWorkspace } from './components/ChatWorkspace';
 import { LegalModal, type LegalDocType } from './components/LegalModal';
 import { LoginView } from './components/LoginView';
 import { OnboardingView } from './components/OnboardingView';
+import { PlanSpotlightModal, type PlanSpotlightData } from './components/PlanSpotlightModal';
+import { PlanUpgradeModal } from './components/PlanUpgradeModal';
 import { SettingsModal, type SettingsTab } from './components/SettingsModal';
+import { YuFAWordmark } from './components/YuFAWordmark';
 import {
+  assignChatProjectApi,
   confirmApprovedAccountDeletionApi,
+  createProjectApi,
+  deleteProjectApi,
   fetchServerAccount,
   isTransientServerError,
+  renameProjectApi,
   streamChatCompletion,
   syncProfileToServer,
 } from './lib/api';
@@ -24,6 +33,7 @@ import {
   deleteAllUserDataClient,
   deleteChatWithMessagesDoc,
   deriveAutoChatTitle,
+  generateOrderedMessageId,
   generateSafeId,
   getUserProfileDoc,
   renameChatDoc,
@@ -37,6 +47,7 @@ import type {
   AiLevelId,
   AiMode,
   AppLanguage,
+  BanInfo,
   ChatMessage,
   ChatThread,
   FeedbackState,
@@ -53,6 +64,32 @@ function readStoredLanguage(): AppLanguage {
   return 'id';
 }
 
+function getChatLockSessionKey(uid: string): string {
+  return `yufa_chatlock_unlocked_${uid}`;
+}
+
+function readChatLockUnlocked(uid: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.sessionStorage.getItem(getChatLockSessionKey(uid)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeChatLockUnlocked(uid: string, unlocked: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (unlocked) {
+      window.sessionStorage.setItem(getChatLockSessionKey(uid), '1');
+    } else {
+      window.sessionStorage.removeItem(getChatLockSessionKey(uid));
+    }
+  } catch {
+    // Ignore
+  }
+}
+
 function applyThemePreference(pref: ThemePreference) {
   const root = document.documentElement;
   if (pref === 'dark') {
@@ -65,6 +102,41 @@ function applyThemePreference(pref: ThemePreference) {
   }
 }
 
+function mergeProfileWithServer(
+  prof: UserProfile | null,
+  srv: ServerAccountStatus | null
+): UserProfile | null {
+  if (!prof) return null;
+  if (!srv) return prof;
+  return {
+    ...prof,
+    fullName: typeof srv.fullName === 'string' ? srv.fullName : prof.fullName,
+    photoURL:
+      typeof srv.photoURL === 'string' && srv.photoURL.length > 0
+        ? srv.photoURL
+        : prof.photoURL,
+    themePreference: srv.themePreference ?? prof.themePreference,
+    adaptationEnabled:
+      typeof srv.adaptationEnabled === 'boolean' ? srv.adaptationEnabled : prof.adaptationEnabled,
+    adaptationLevel: srv.adaptationLevel ?? prof.adaptationLevel ?? 'medium',
+    adaptationStyle: srv.adaptationStyle ?? prof.adaptationStyle,
+    adaptationFocus:
+      typeof srv.adaptationFocus === 'string' ? srv.adaptationFocus : prof.adaptationFocus,
+    learnFromChat:
+      typeof srv.learnFromChat === 'boolean' ? srv.learnFromChat : prof.learnFromChat,
+    memoryEnabled:
+      typeof srv.memoryEnabled === 'boolean' ? srv.memoryEnabled : (prof.memoryEnabled ?? true),
+    sensitiveMemoryEnabled:
+      typeof srv.sensitiveMemoryEnabled === 'boolean'
+        ? srv.sensitiveMemoryEnabled
+        : (prof.sensitiveMemoryEnabled ?? true),
+    hapticEnabled:
+      typeof srv.hapticEnabled === 'boolean' ? srv.hapticEnabled : (prof.hapticEnabled ?? true),
+    reminders: srv.reminders ?? prof.reminders,
+    policyAcceptedAt: srv.policyAcceptedAt ?? prof.policyAcceptedAt ?? null,
+  };
+}
+
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -73,6 +145,7 @@ export default function App() {
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [serverStatus, setServerStatus] = useState<ServerAccountStatus | null>(null);
+  const [chatUnlocked, setChatUnlocked] = useState(false);
 
   // Chat state
   const [chats, setChats] = useState<ChatThread[]>([]);
@@ -96,7 +169,11 @@ export default function App() {
   // Modals, Language & Mobile Drawer
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [settingsModalTab, setSettingsModalTab] = useState<SettingsTab | null>(null);
+  const [upgradePopupOpen, setUpgradePopupOpen] = useState(false);
+  const [planSpotlight, setPlanSpotlight] = useState<PlanSpotlightData | null>(null);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
+  const [banModalOpen, setBanModalOpen] = useState(false);
+  const lastAutoPoppedBanKeyRef = useRef<string | null>(null);
   const [legalDoc, setLegalDoc] = useState<LegalDocType | null>(null);
   const [language, setLanguage] = useState<AppLanguage>(readStoredLanguage);
   const [sessionSeed, setSessionSeed] = useState<number>(() => Date.now());
@@ -126,7 +203,7 @@ export default function App() {
     try {
       const status = await fetchServerAccount();
       setServerStatus(status);
-      // Ensure selected level remains accessible after plan change/expiry
+      setUserProfile((prev) => mergeProfileWithServer(prev, status));
       setSelectedLevel((curLevel) => {
         if (canAccessLevel(status.plan, curLevel)) return curLevel;
         setSelectedMode('earth');
@@ -134,14 +211,13 @@ export default function App() {
       });
     } catch (err) {
       if (isTransientServerError(err)) {
-        // Server is restarting or warming up; retry quietly on next sync/action
         return;
       }
       console.warn('Failed to refresh server status:', err);
     }
   }, []);
 
-  // Re-sync account plan/quota/admin status when returning to the tab
+  // Re-sync account status on focus/visibility
   useEffect(() => {
     const handleSync = () => {
       if (document.visibilityState === 'visible' && auth.currentUser) {
@@ -165,6 +241,9 @@ export default function App() {
       if (!user) {
         setUserProfile(null);
         setServerStatus(null);
+        setChatUnlocked(false);
+        setBanModalOpen(false);
+        lastAutoPoppedBanKeyRef.current = null;
         setChats([]);
         setActiveChatId(null);
         setPersistedMessages([]);
@@ -175,19 +254,34 @@ export default function App() {
 
       setProfileLoading(true);
       setSessionSeed((prev) => prev + 1);
+      setChatUnlocked(readChatLockUnlocked(user.uid));
       try {
         const [prof, srv] = await Promise.all([
           getUserProfileDoc(user.uid),
           fetchServerAccount(),
         ]);
-        setUserProfile(prof);
+        const merged = mergeProfileWithServer(prof, srv);
+        setUserProfile(merged);
         setServerStatus(srv);
-        if (prof) {
+        if (merged) {
           void syncProfileToServer({
-            nickname: prof.nickname,
-            birthDate: prof.birthDate,
-            gender: prof.gender,
-            personality: prof.personality,
+            nickname: merged.nickname,
+            fullName: merged.fullName,
+            birthDate: merged.birthDate,
+            gender: merged.gender,
+            personality: merged.personality,
+            photoURL: merged.photoURL,
+            themePreference: merged.themePreference,
+            adaptationEnabled: merged.adaptationEnabled,
+            adaptationLevel: merged.adaptationLevel,
+            adaptationStyle: merged.adaptationStyle,
+            adaptationFocus: merged.adaptationFocus,
+            learnFromChat: merged.learnFromChat,
+            memoryEnabled: merged.memoryEnabled,
+            sensitiveMemoryEnabled: merged.sensitiveMemoryEnabled,
+            hapticEnabled: merged.hapticEnabled,
+            reminders: merged.reminders,
+            policyAcceptedAt: merged.policyAcceptedAt,
           }).catch(() => undefined);
         }
       } catch (err) {
@@ -204,18 +298,48 @@ export default function App() {
     return () => unsub();
   }, []);
 
-  // Subscribe to Firestore chat threads when authenticated and onboarded
+  // Subscribe to Firestore chat threads when authenticated, onboarded & unlocked
+  const lockBlocked = Boolean(serverStatus?.chatLockEnabled && !chatUnlocked);
+
+  const activeBanInfo: BanInfo | null =
+    serverStatus &&
+    !serverStatus.isAdmin &&
+    serverStatus.bannedUntil &&
+    new Date(serverStatus.bannedUntil).getTime() > Date.now()
+      ? {
+          bannedUntil: serverStatus.bannedUntil,
+          banReason:
+            serverStatus.banReason ||
+            'Akun Anda sedang dibatasi karena pelanggaran kebijakan penggunaan YuFA.',
+          banSource: serverStatus.banSource ?? 'system',
+          warningCount: serverStatus.warningCount ?? 0,
+        }
+      : null;
+
   useEffect(() => {
-    if (!firebaseUser || !userProfile) return;
+    if (!firebaseUser || !userProfile || lockBlocked) return;
+    if (!activeBanInfo) {
+      lastAutoPoppedBanKeyRef.current = null;
+      setBanModalOpen(false);
+      return;
+    }
+    const banKey = `${firebaseUser.uid}:${activeBanInfo.bannedUntil}:${activeBanInfo.banReason}`;
+    if (lastAutoPoppedBanKeyRef.current !== banKey) {
+      lastAutoPoppedBanKeyRef.current = banKey;
+      setBanModalOpen(true);
+    }
+  }, [firebaseUser, userProfile, lockBlocked, activeBanInfo]);
+
+  useEffect(() => {
+    if (!firebaseUser || !userProfile || lockBlocked) return;
     const unsub = subscribeUserChats(firebaseUser.uid, (list) => {
       setChats(list);
     });
     return () => unsub();
-  }, [firebaseUser, userProfile]);
+  }, [firebaseUser, userProfile, lockBlocked]);
 
-  // Subscribe to active chat messages
   useEffect(() => {
-    if (!firebaseUser || !userProfile || !activeChatId || isTemporaryMode) {
+    if (!firebaseUser || !userProfile || !activeChatId || isTemporaryMode || lockBlocked) {
       setPersistedMessages([]);
       return;
     }
@@ -223,7 +347,7 @@ export default function App() {
       setPersistedMessages(msgs);
     });
     return () => unsub();
-  }, [firebaseUser, userProfile, activeChatId, isTemporaryMode]);
+  }, [firebaseUser, userProfile, activeChatId, isTemporaryMode, lockBlocked]);
 
   const handleGoogleLogin = async () => {
     setAuthError(null);
@@ -257,9 +381,16 @@ export default function App() {
 
   const handleLogout = async () => {
     stopActiveStream();
+    if (firebaseUser) {
+      writeChatLockUnlocked(firebaseUser.uid, false);
+    }
     setSettingsModalTab(null);
+    setUpgradePopupOpen(false);
     setAdminModalOpen(false);
+    setBanModalOpen(false);
+    lastAutoPoppedBanKeyRef.current = null;
     setTempMessages([]);
+    setChatUnlocked(false);
     await signOut(auth);
   };
 
@@ -267,14 +398,12 @@ export default function App() {
     if (!firebaseUser || serverStatus?.isAdmin) return;
     stopActiveStream();
 
-    // 1. Server verifies Admin ACC and deletes server-side records
     await confirmApprovedAccountDeletionApi();
-
-    // 2. Delete Firestore chats, messages, and user profile doc while Auth token is valid
     await deleteAllUserDataClient(firebaseUser.uid);
 
-    // 3. Clear client state and delete Firebase Auth user (or sign out if re-auth required)
+    writeChatLockUnlocked(firebaseUser.uid, false);
     setSettingsModalTab(null);
+    setUpgradePopupOpen(false);
     setAdminModalOpen(false);
     setChats([]);
     setActiveChatId(null);
@@ -292,9 +421,11 @@ export default function App() {
 
   const handleOnboardingComplete = async (data: {
     nickname: string;
+    fullName?: string;
     birthDate: string;
     gender: UserProfile['gender'];
     personality: string;
+    policyAcceptedAt: string;
   }) => {
     if (!firebaseUser) return;
     const photoURL = firebaseUser.photoURL ?? '';
@@ -309,12 +440,21 @@ export default function App() {
       personality: data.personality,
       themePreference: 'system',
     });
-    await syncProfileToServer(data);
+    await syncProfileToServer({
+      nickname: data.nickname,
+      fullName: data.fullName,
+      birthDate: data.birthDate,
+      gender: data.gender,
+      personality: data.personality,
+      photoURL,
+      themePreference: 'system',
+      policyAcceptedAt: data.policyAcceptedAt,
+    });
     const [prof, srv] = await Promise.all([
       getUserProfileDoc(firebaseUser.uid),
       fetchServerAccount(),
     ]);
-    setUserProfile(prof);
+    setUserProfile(mergeProfileWithServer(prof, srv));
     setServerStatus(srv);
   };
 
@@ -322,20 +462,92 @@ export default function App() {
     patch: Partial<
       Pick<
         UserProfile,
-        'nickname' | 'photoURL' | 'birthDate' | 'gender' | 'personality' | 'themePreference'
+        | 'nickname'
+        | 'fullName'
+        | 'photoURL'
+        | 'birthDate'
+        | 'gender'
+        | 'personality'
+        | 'themePreference'
+        | 'adaptationEnabled'
+        | 'adaptationLevel'
+        | 'adaptationStyle'
+        | 'adaptationFocus'
+        | 'learnFromChat'
+        | 'memoryEnabled'
+        | 'sensitiveMemoryEnabled'
+        | 'hapticEnabled'
+        | 'reminders'
       >
     >
   ) => {
     if (!firebaseUser || !userProfile) return;
     await updateProfileFieldsDoc(firebaseUser.uid, patch);
     const updated: UserProfile = { ...userProfile, ...patch };
-    setUserProfile(updated);
     await syncProfileToServer({
       nickname: updated.nickname,
+      fullName: updated.fullName,
       birthDate: updated.birthDate,
       gender: updated.gender,
       personality: updated.personality,
+      photoURL: updated.photoURL,
+      themePreference: updated.themePreference,
+      adaptationEnabled: updated.adaptationEnabled,
+      adaptationLevel: updated.adaptationLevel,
+      adaptationStyle: updated.adaptationStyle,
+      adaptationFocus: updated.adaptationFocus,
+      learnFromChat: updated.learnFromChat,
+      memoryEnabled: updated.memoryEnabled,
+      sensitiveMemoryEnabled: updated.sensitiveMemoryEnabled,
+      hapticEnabled: updated.hapticEnabled,
+      reminders: updated.reminders,
     });
+    setUserProfile(updated);
+    setServerStatus((prev) =>
+      prev
+        ? {
+            ...prev,
+            fullName: updated.fullName,
+            adaptationEnabled: updated.adaptationEnabled,
+            adaptationLevel: updated.adaptationLevel,
+            adaptationStyle: updated.adaptationStyle,
+            adaptationFocus: updated.adaptationFocus,
+            learnFromChat: updated.learnFromChat,
+            memoryEnabled: updated.memoryEnabled,
+            sensitiveMemoryEnabled: updated.sensitiveMemoryEnabled,
+            hapticEnabled: updated.hapticEnabled,
+            reminders: updated.reminders,
+          }
+        : prev
+    );
+  };
+
+  const handleCreateProject = async (name: string) => {
+    const res = await createProjectApi(name);
+    setServerStatus((prev) =>
+      prev ? { ...prev, projects: res.projects, chatProjectMap: res.chatProjectMap } : prev
+    );
+  };
+
+  const handleRenameProject = async (id: string, name: string) => {
+    const res = await renameProjectApi(id, name);
+    setServerStatus((prev) =>
+      prev ? { ...prev, projects: res.projects, chatProjectMap: res.chatProjectMap } : prev
+    );
+  };
+
+  const handleDeleteProject = async (id: string) => {
+    const res = await deleteProjectApi(id);
+    setServerStatus((prev) =>
+      prev ? { ...prev, projects: res.projects, chatProjectMap: res.chatProjectMap } : prev
+    );
+  };
+
+  const handleAssignChatProject = async (chatId: string, projectId: string | null) => {
+    const res = await assignChatProjectApi(chatId, projectId);
+    setServerStatus((prev) =>
+      prev ? { ...prev, projects: res.projects, chatProjectMap: res.chatProjectMap } : prev
+    );
   };
 
   const handleToggleTemporaryMode = () => {
@@ -371,8 +583,13 @@ export default function App() {
   const executeStreamTurn = async (params: {
     historyForModel: Array<{ role: 'user' | 'assistant'; content: string }>;
     onFinishSuccess: (fullText: string, sources: SourceLink[]) => Promise<void>;
-  }) => {
-    if (!userProfile) return;
+  }): Promise<boolean> => {
+    if (!userProfile) return false;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setChatError('Tidak ada koneksi internet. Pesan tidak dikirim.');
+      return false;
+    }
+
     setChatError(null);
     setIsStreaming(true);
     setStreamingText('');
@@ -382,6 +599,8 @@ export default function App() {
     abortRef.current = controller;
     let accumulated = '';
     let finalSources: SourceLink[] = [];
+    let succeeded = false;
+    let hadStreamError = false;
 
     try {
       await streamChatCompletion(
@@ -390,10 +609,17 @@ export default function App() {
           mode: selectedMode,
           level: selectedLevel,
           language,
+          isTemporary: isTemporaryMode,
           profileHint: {
             nickname: userProfile.nickname,
+            fullName: userProfile.fullName,
             birthDate: userProfile.birthDate,
             personality: userProfile.personality,
+            adaptationEnabled: userProfile.adaptationEnabled,
+            adaptationLevel: userProfile.adaptationLevel,
+            adaptationStyle: userProfile.adaptationStyle,
+            adaptationFocus: userProfile.adaptationFocus,
+            learnFromChat: userProfile.learnFromChat,
           },
         },
         {
@@ -409,20 +635,50 @@ export default function App() {
             } else {
               void refreshServerStatus();
             }
-            if (accumulated.trim()) {
-              await params.onFinishSuccess(accumulated, finalSources);
+            if (!accumulated.trim()) {
+              hadStreamError = true;
+              setChatError('Respons AI kosong atau bermasalah. Pesan tidak dikirim.');
+              return;
             }
+            await params.onFinishSuccess(accumulated, finalSources);
+            succeeded = true;
           },
           onError: (msg) => {
+            hadStreamError = true;
             setChatError(msg);
+            void refreshServerStatus();
+          },
+          onBanned: (banInfo, msg) => {
+            hadStreamError = true;
+            setChatError(msg);
+            setServerStatus((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    bannedUntil: banInfo.bannedUntil,
+                    banReason: banInfo.banReason,
+                    banSource: banInfo.banSource,
+                    warningCount: banInfo.warningCount ?? prev.warningCount,
+                  }
+                : prev
+            );
+            if (firebaseUser) {
+              lastAutoPoppedBanKeyRef.current = `${firebaseUser.uid}:${banInfo.bannedUntil}:${banInfo.banReason}`;
+            }
+            setBanModalOpen(true);
             void refreshServerStatus();
           },
         },
         controller.signal
       );
 
-      if (controller.signal.aborted && accumulated.trim()) {
-        await params.onFinishSuccess(accumulated, finalSources);
+      if (controller.signal.aborted && !hadStreamError) {
+        if (accumulated.trim()) {
+          await params.onFinishSuccess(accumulated, finalSources);
+          succeeded = true;
+        } else {
+          setChatError('Pengiriman dibatalkan sebelum ada jawaban. Pesan tidak dikirim.');
+        }
       }
     } catch (err) {
       if (!controller.signal.aborted) {
@@ -439,10 +695,21 @@ export default function App() {
       setStreamingSources([]);
       setIsStreaming(false);
     }
+
+    return succeeded;
   };
 
-  const handleSendMessage = async (text: string) => {
-    if (!firebaseUser || !userProfile || isStreaming) return;
+  const handleSendMessage = async (text: string): Promise<boolean> => {
+    if (!firebaseUser || !userProfile || isStreaming) return false;
+    if (activeBanInfo) {
+      setBanModalOpen(true);
+      return false;
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setChatError('Tidak ada koneksi internet. Pesan tidak dikirim.');
+      return false;
+    }
+
     setPendingUserText(text);
 
     const historyForModel = [
@@ -451,12 +718,12 @@ export default function App() {
     ];
 
     if (isTemporaryMode) {
-      await executeStreamTurn({
+      return executeStreamTurn({
         historyForModel,
         onFinishSuccess: async (fullText, sources) => {
           const now = Date.now();
           const uMsg: ChatMessage = {
-            id: generateSafeId(),
+            id: generateOrderedMessageId('user'),
             chatId: 'temp',
             userId: firebaseUser.uid,
             role: 'user',
@@ -469,7 +736,7 @@ export default function App() {
             updatedAtMs: now,
           };
           const aMsg: ChatMessage = {
-            id: generateSafeId(),
+            id: generateOrderedMessageId('assistant'),
             chatId: 'temp',
             userId: firebaseUser.uid,
             role: 'assistant',
@@ -484,14 +751,13 @@ export default function App() {
           setTempMessages((prev) => [...prev, uMsg, aMsg]);
         },
       });
-      return;
     }
 
     const isNewChat = !activeChatId;
     const targetChatId = activeChatId ?? generateSafeId();
     const chatTitle = isNewChat ? deriveAutoChatTitle(text) : '';
 
-    await executeStreamTurn({
+    return executeStreamTurn({
       historyForModel,
       onFinishSuccess: async (fullText, sources) => {
         await commitChatTurnBatch({
@@ -501,8 +767,8 @@ export default function App() {
           chatTitle,
           mode: selectedMode,
           level: selectedLevel,
-          userMessage: { id: generateSafeId(), content: text },
-          assistantMessage: { id: generateSafeId(), content: fullText, sources },
+          userMessage: { id: generateOrderedMessageId('user'), content: text },
+          assistantMessage: { id: generateOrderedMessageId('assistant'), content: fullText, sources },
         });
         if (isNewChat) {
           setActiveChatId(targetChatId);
@@ -513,6 +779,10 @@ export default function App() {
 
   const handleRegenerateAssistant = async (assistantMsgId: string) => {
     if (!firebaseUser || !userProfile || isStreaming) return;
+    if (activeBanInfo) {
+      setBanModalOpen(true);
+      return;
+    }
     const idx = displayedMessages.findIndex((m) => m.id === assistantMsgId);
     if (idx <= 0) return;
 
@@ -553,6 +823,10 @@ export default function App() {
 
   const handleEditUserMessage = async (userMsgId: string, newContent: string) => {
     if (!firebaseUser || !userProfile || isStreaming) return;
+    if (activeBanInfo) {
+      setBanModalOpen(true);
+      return;
+    }
     const idx = displayedMessages.findIndex((m) => m.id === userMsgId);
     if (idx === -1) return;
 
@@ -634,36 +908,66 @@ export default function App() {
   // Loading gate
   if (!authReady || profileLoading) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 dark:bg-[#09101d] gap-4">
-        <BrandLogo size="lg" />
-        <div className="inline-flex items-center gap-1.5" aria-label="Memuat">
-          <span className="w-2 h-2 rounded-full bg-blue-600 dark:bg-blue-400 yufa-dot-1" />
-          <span className="w-2 h-2 rounded-full bg-blue-600 dark:bg-blue-400 yufa-dot-2" />
-          <span className="w-2 h-2 rounded-full bg-blue-600 dark:bg-blue-400 yufa-dot-3" />
+      <MotionConfig reducedMotion="user">
+        <div className="min-h-dvh flex flex-col items-center justify-center bg-slate-50 dark:bg-[#09101d] gap-5 px-4">
+          <div className="flex flex-col items-center gap-3">
+            <BrandLogo size="xl" className="yufa-logo-pulse" />
+            <YuFAWordmark size="md" />
+          </div>
+          <div className="inline-flex items-center gap-1.5" aria-label="Memuat">
+            <span className="w-2 h-2 rounded-full bg-blue-600 dark:bg-blue-400 yufa-dot-1" />
+            <span className="w-2 h-2 rounded-full bg-blue-600 dark:bg-blue-400 yufa-dot-2" />
+            <span className="w-2 h-2 rounded-full bg-blue-600 dark:bg-blue-400 yufa-dot-3" />
+          </div>
         </div>
-      </div>
+      </MotionConfig>
     );
   }
 
   // Unauthenticated -> Login screen
   if (!firebaseUser) {
-    return <LoginView onGoogleLogin={handleGoogleLogin} authError={authError} />;
+    return (
+      <MotionConfig reducedMotion="user">
+        <LoginView onGoogleLogin={handleGoogleLogin} authError={authError} />
+      </MotionConfig>
+    );
   }
 
   // First login -> Mandatory onboarding form
   if (!userProfile) {
     return (
-      <OnboardingView
-        email={firebaseUser.email ?? ''}
-        defaultNickname={firebaseUser.displayName?.split(' ')[0] ?? ''}
-        photoURL={firebaseUser.photoURL ?? ''}
-        onComplete={handleOnboardingComplete}
-        onLogout={handleLogout}
-      />
+      <MotionConfig reducedMotion="user">
+        <OnboardingView
+          email={firebaseUser.email ?? ''}
+          defaultNickname={firebaseUser.displayName?.split(' ')[0] ?? ''}
+          photoURL={firebaseUser.photoURL ?? ''}
+          onComplete={handleOnboardingComplete}
+          onLogout={handleLogout}
+        />
+      </MotionConfig>
+    );
+  }
+
+  // Chat Lock verification gate
+  if (lockBlocked) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <ChatLockGate
+          nickname={userProfile.nickname}
+          email={firebaseUser.email ?? userProfile.email}
+          hapticEnabled={userProfile.hapticEnabled ?? serverStatus?.hapticEnabled ?? true}
+          onUnlocked={() => {
+            writeChatLockUnlocked(firebaseUser.uid, true);
+            setChatUnlocked(true);
+          }}
+          onLogout={handleLogout}
+        />
+      </MotionConfig>
     );
   }
 
   const effectivePlan = serverStatus?.plan ?? userProfile.plan;
+  const effectiveHaptic = userProfile.hapticEnabled ?? serverStatus?.hapticEnabled ?? true;
   const effectiveUsage = serverStatus?.usageToday ?? {
     '1': 0,
     '2': 0,
@@ -680,99 +984,178 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex bg-slate-50 dark:bg-[#09101d] text-slate-900 dark:text-slate-100">
-      <ChatSidebar
-        isOpenMobile={mobileSidebarOpen}
-        onCloseMobile={() => setMobileSidebarOpen(false)}
-        chats={chats}
-        activeChatId={activeChatId}
-        isTemporaryMode={isTemporaryMode}
-        onSelectChat={handleSelectChat}
-        onNewChat={handleNewChat}
-        onRenameChat={renameChatDoc}
-        onDeleteChat={handleDeleteChat}
-        nickname={userProfile.nickname}
-        photoURL={userProfile.photoURL}
-        plan={effectivePlan}
-        isAdmin={Boolean(serverStatus?.isAdmin)}
-        language={language}
-        onChangeLanguage={handleChangeLanguage}
-        onOpenSettings={() => {
-          void refreshServerStatus();
-          setSettingsModalTab('plan');
-        }}
-        onOpenAdmin={() => {
-          void refreshServerStatus();
-          setAdminModalOpen(true);
-        }}
-      />
+    <MotionConfig reducedMotion="user">
+      <div className="h-dvh w-full overflow-hidden flex bg-slate-50 dark:bg-[#09101d] text-slate-900 dark:text-slate-100">
+        <ChatSidebar
+          isOpenMobile={mobileSidebarOpen}
+          onCloseMobile={() => setMobileSidebarOpen(false)}
+          chats={chats}
+          activeChatId={activeChatId}
+          isTemporaryMode={isTemporaryMode}
+          projects={serverStatus?.projects ?? []}
+          chatProjectMap={serverStatus?.chatProjectMap ?? {}}
+          hapticEnabled={effectiveHaptic}
+          onCreateProject={handleCreateProject}
+          onRenameProject={handleRenameProject}
+          onDeleteProject={handleDeleteProject}
+          onAssignChatProject={handleAssignChatProject}
+          onSelectChat={handleSelectChat}
+          onNewChat={handleNewChat}
+          onRenameChat={renameChatDoc}
+          onDeleteChat={handleDeleteChat}
+          nickname={userProfile.nickname}
+          photoURL={userProfile.photoURL}
+          plan={effectivePlan}
+          isAdmin={Boolean(serverStatus?.isAdmin)}
+          language={language}
+          onChangeLanguage={handleChangeLanguage}
+          onOpenSettings={() => {
+            void refreshServerStatus();
+            setSettingsModalTab('profile');
+          }}
+          onOpenAdmin={() => {
+            void refreshServerStatus();
+            setAdminModalOpen(true);
+          }}
+          onOpenPlanSpotlight={() => {
+            void refreshServerStatus();
+            setPlanSpotlight({
+              plan: effectivePlan,
+              planExpiresAt: serverStatus?.planExpiresAt ?? userProfile.planExpiresAt,
+              mode: 'emblem',
+            });
+          }}
+        />
 
-      <ChatWorkspace
-        nickname={userProfile.nickname}
-        plan={effectivePlan}
-        language={language}
-        sessionSeed={sessionSeed}
-        usageToday={effectiveUsage}
-        limits={effectiveLimits}
-        selectedMode={selectedMode}
-        selectedLevel={selectedLevel}
-        onSelectModeAndLevel={(mode, level) => {
-          setSelectedMode(mode);
-          setSelectedLevel(level);
-        }}
-        isTemporaryMode={isTemporaryMode}
-        onToggleTemporaryMode={handleToggleTemporaryMode}
-        messages={displayedMessages}
-        pendingUserText={pendingUserText}
-        streamingText={streamingText}
-        streamingSources={streamingSources}
-        isStreaming={isStreaming}
-        chatError={chatError}
-        onDismissError={() => setChatError(null)}
-        onSendMessage={handleSendMessage}
-        onStopStreaming={stopActiveStream}
-        onRegenerateAssistant={handleRegenerateAssistant}
-        onEditUserMessage={handleEditUserMessage}
-        onSetFeedback={handleSetFeedback}
-        onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
-        onOpenUpgrade={() => {
-          void refreshServerStatus();
-          setSettingsModalTab('upgrade');
-        }}
-      />
+        <ChatWorkspace
+          nickname={userProfile.nickname}
+          plan={effectivePlan}
+          language={language}
+          sessionSeed={sessionSeed}
+          usageToday={effectiveUsage}
+          limits={effectiveLimits}
+          selectedMode={selectedMode}
+          selectedLevel={selectedLevel}
+          hapticEnabled={effectiveHaptic}
+          reminders={userProfile.reminders ?? serverStatus?.reminders}
+          onSelectModeAndLevel={(mode, level) => {
+            setSelectedMode(mode);
+            setSelectedLevel(level);
+          }}
+          isTemporaryMode={isTemporaryMode}
+          onToggleTemporaryMode={handleToggleTemporaryMode}
+          messages={displayedMessages}
+          pendingUserText={pendingUserText}
+          streamingText={streamingText}
+          streamingSources={streamingSources}
+          isStreaming={isStreaming}
+          chatError={chatError}
+          onDismissError={() => setChatError(null)}
+          onSendMessage={handleSendMessage}
+          onStopStreaming={stopActiveStream}
+          onRegenerateAssistant={handleRegenerateAssistant}
+          onEditUserMessage={handleEditUserMessage}
+          onSetFeedback={handleSetFeedback}
+          onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
+          onOpenUpgrade={() => {
+            void refreshServerStatus();
+            setUpgradePopupOpen(true);
+          }}
+          banInfo={activeBanInfo}
+          onOpenBanModal={() => setBanModalOpen(true)}
+        />
 
-      <AnimatePresence>
-        {settingsModalTab && serverStatus && (
-          <SettingsModal
-            key="settings-modal"
-            initialTab={settingsModalTab}
-            language={language}
-            userProfile={userProfile}
-            googlePhotoURL={firebaseUser.photoURL ?? ''}
-            serverStatus={serverStatus}
-            onClose={() => setSettingsModalTab(null)}
-            onRefreshServerStatus={refreshServerStatus}
-            onUpdateProfile={handleUpdateProfile}
-            onOpenLegal={(docType) => setLegalDoc(docType)}
-            onLogout={handleLogout}
-            onExecuteDeleteAccount={handleExecuteDeleteAccount}
-          />
-        )}
+        <AnimatePresence>
+          {settingsModalTab && serverStatus && (
+            <SettingsModal
+              key="settings-modal"
+              initialTab={settingsModalTab}
+              language={language}
+              userProfile={userProfile}
+              serverStatus={serverStatus}
+              onClose={() => setSettingsModalTab(null)}
+              onRefreshServerStatus={refreshServerStatus}
+              onUpdateProfile={handleUpdateProfile}
+              onOpenLegal={(docType) => setLegalDoc(docType)}
+              onOpenUpgradePopup={() => {
+                setSettingsModalTab(null);
+                setUpgradePopupOpen(true);
+              }}
+              onOpenPlanSpotlight={() => {
+                setPlanSpotlight({
+                  plan: serverStatus.plan,
+                  planExpiresAt: serverStatus.planExpiresAt,
+                  mode: 'emblem',
+                });
+              }}
+              onPlanRedeemed={(redeemedPlan, expiresAt, message) => {
+                setSettingsModalTab(null);
+                setPlanSpotlight({
+                  plan: redeemedPlan,
+                  planExpiresAt: expiresAt,
+                  mode: 'redeem',
+                  customMessage: message,
+                });
+              }}
+              onLockChatNow={() => {
+                writeChatLockUnlocked(firebaseUser.uid, false);
+                setChatUnlocked(false);
+              }}
+              onLogout={handleLogout}
+              onExecuteDeleteAccount={handleExecuteDeleteAccount}
+            />
+          )}
 
-        {adminModalOpen && serverStatus?.isAdmin && (
-          <AdminModal
-            key="admin-modal"
-            storageMode={serverStatus.storageMode}
-            adminEmail={serverStatus.email}
-            firestoreProjectId={serverStatus.firestoreProjectId}
-            firestoreDatabaseId={serverStatus.firestoreDatabaseId}
-            onClose={() => setAdminModalOpen(false)}
-            onRefreshServerStatus={refreshServerStatus}
-          />
-        )}
+          {upgradePopupOpen && (
+            <PlanUpgradeModal
+              key="plan-upgrade-modal"
+              currentPlan={effectivePlan}
+              onClose={() => setUpgradePopupOpen(false)}
+              onSwitchToRedeemCode={() => {
+                void refreshServerStatus();
+                setSettingsModalTab('billing');
+              }}
+            />
+          )}
 
-        {legalDoc && <LegalModal key="legal-modal" docType={legalDoc} onClose={() => setLegalDoc(null)} />}
-      </AnimatePresence>
-    </div>
+          {planSpotlight && (
+            <PlanSpotlightModal
+              key={`plan-spotlight-${planSpotlight.mode}-${planSpotlight.plan}`}
+              spotlight={planSpotlight}
+              nickname={userProfile.nickname}
+              onClose={() => setPlanSpotlight(null)}
+              onOpenUpgrade={() => {
+                void refreshServerStatus();
+                setUpgradePopupOpen(true);
+              }}
+            />
+          )}
+
+          {adminModalOpen && serverStatus?.isAdmin && (
+            <AdminModal
+              key="admin-modal"
+              storageMode={serverStatus.storageMode}
+              adminEmail={serverStatus.email}
+              firestoreProjectId={serverStatus.firestoreProjectId}
+              firestoreDatabaseId={serverStatus.firestoreDatabaseId}
+              onClose={() => setAdminModalOpen(false)}
+              onRefreshServerStatus={refreshServerStatus}
+            />
+          )}
+
+          {legalDoc && <LegalModal key="legal-modal" docType={legalDoc} onClose={() => setLegalDoc(null)} />}
+
+          {banModalOpen && activeBanInfo && (
+            <BannedModal
+              key="banned-modal"
+              banInfo={activeBanInfo}
+              email={firebaseUser.email ?? userProfile.email}
+              onClose={() => setBanModalOpen(false)}
+              onLogout={handleLogout}
+            />
+          )}
+        </AnimatePresence>
+      </div>
+    </MotionConfig>
   );
 }

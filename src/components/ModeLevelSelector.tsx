@@ -1,6 +1,8 @@
 import { Check, ChevronDown, Lock, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { AI_LEVELS, canAccessLevel } from '../lib/constants';
+import { useEffect, useRef, useState } from 'react';
+import { canAccessLevel } from '../lib/constants';
+import { triggerHaptic } from '../lib/haptics';
 import { UI_COPY } from '../lib/i18n';
 import type { AiLevelId, AiMode, AppLanguage, PlanType, UsageCounts } from '../types';
 import { YuFAWordmark } from './YuFAWordmark';
@@ -15,6 +17,9 @@ interface ModeLevelSelectorProps {
   selectedLevel: AiLevelId;
   usageToday: UsageCounts;
   limits: Record<AiLevelId, number | null>;
+  hapticEnabled?: boolean;
+  powerBurstKey?: number;
+  onPowerTrigger?: (kind: 'galaxy' | 'deep-search') => void;
   onSelectModeAndLevel: (mode: AiMode, level: AiLevelId) => void;
   onOpenUpgrade: () => void;
 }
@@ -29,9 +34,15 @@ export function ModeLevelSelector({
   selectedLevel,
   usageToday,
   limits,
+  hapticEnabled = true,
+  powerBurstKey = 0,
+  onPowerTrigger,
   onSelectModeAndLevel,
   onOpenUpgrade,
 }: ModeLevelSelectorProps) {
+  const [galaxyTapKey, setGalaxyTapKey] = useState(0);
+  const closeDelayRef = useRef<number | null>(null);
+
   const t = UI_COPY[language].modeSelector;
   const activeLevelText = t.levels[selectedLevel];
   const activeModeSuffix = selectedMode === 'galaxy' ? 'Galaxy 1.2' : 'Earth 1.0';
@@ -40,27 +51,39 @@ export function ModeLevelSelector({
   const activeUsed = usageToday[String(selectedLevel) as keyof UsageCounts] ?? 0;
   const activeRemaining = activeLimit === null ? null : Math.max(0, activeLimit - activeUsed);
 
+  useEffect(() => {
+    return () => {
+      if (closeDelayRef.current !== null) {
+        window.clearTimeout(closeDelayRef.current);
+      }
+    };
+  }, []);
+
   const handleChooseMode = (mode: AiMode) => {
+    if (closeDelayRef.current !== null) {
+      window.clearTimeout(closeDelayRef.current);
+      closeDelayRef.current = null;
+    }
     if (mode === 'galaxy') {
       if (isGalaxyLocked) {
+        triggerHaptic(hapticEnabled, 'light');
         onClose();
         onOpenUpgrade();
         return;
       }
+      triggerHaptic(hapticEnabled, 'medium');
+      setGalaxyTapKey((k) => k + 1);
+      onPowerTrigger?.('galaxy');
       onSelectModeAndLevel('galaxy', selectedLevel >= 4 ? selectedLevel : 4);
+      closeDelayRef.current = window.setTimeout(() => {
+        closeDelayRef.current = null;
+        onClose();
+      }, 175);
       return;
     }
+    triggerHaptic(hapticEnabled, 'light');
     const nextLevel = selectedLevel <= 3 && canAccessLevel(plan, selectedLevel) ? selectedLevel : 1;
     onSelectModeAndLevel('earth', nextLevel);
-  };
-
-  const handleChooseLevel = (levelId: AiLevelId, mode: AiMode) => {
-    if (!canAccessLevel(plan, levelId)) {
-      onClose();
-      onOpenUpgrade();
-      return;
-    }
-    onSelectModeAndLevel(mode, levelId);
     onClose();
   };
 
@@ -68,10 +91,24 @@ export function ModeLevelSelector({
     <div className="relative">
       <button
         type="button"
-        onClick={onToggle}
+        onClick={() => {
+          triggerHaptic(hapticEnabled, 'light');
+          onToggle();
+        }}
         aria-expanded={isOpen}
-        className="yufa-press yufa-liquid-card min-h-[40px] flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80 text-left cursor-pointer"
+        className={`relative overflow-hidden yufa-press yufa-liquid-card min-h-[40px] flex items-center gap-2 px-3 py-1.5 rounded-xl border text-left cursor-pointer ${
+          selectedMode === 'galaxy'
+            ? 'border-indigo-400/75 dark:border-sky-400/50'
+            : 'border-slate-200/80 dark:border-slate-700/80'
+        }`}
       >
+        {powerBurstKey > 0 && selectedMode === 'galaxy' && (
+          <span
+            key={`mode-halo-${powerBurstKey}`}
+            aria-hidden="true"
+            className="absolute inset-0 rounded-xl yufa-power-halo"
+          />
+        )}
         <span className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap inline-flex items-center gap-1.5">
           <YuFAWordmark size="xs" />
           <span>{activeModeSuffix}</span>
@@ -101,33 +138,39 @@ export function ModeLevelSelector({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.14 }}
-              className="fixed inset-0 z-30 bg-slate-950/25 sm:bg-transparent"
+              transition={{ duration: 0.13 }}
+              className="fixed inset-0 z-30 bg-slate-950/30 sm:bg-transparent"
               onClick={onClose}
             />
             <motion.div
-              initial={{ opacity: 0, y: 5, scale: 0.985 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 4, scale: 0.985 }}
-              transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
-              className="yufa-liquid-glass fixed inset-x-3 top-16 sm:inset-x-auto sm:left-0 sm:top-12 z-40 sm:w-[680px] max-h-[82vh] overflow-y-auto rounded-2xl p-4 sm:p-5 space-y-5"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 4 }}
+              transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+              style={{ willChange: 'transform, opacity' }}
+              className="yufa-liquid-glass fixed inset-x-3 top-[max(4rem,calc(env(safe-area-inset-top)+3.75rem))] sm:inset-x-auto sm:left-0 sm:top-12 z-40 sm:w-[620px] max-h-[min(80dvh,calc(100dvh-5.5rem))] overflow-y-auto overscroll-contain rounded-2xl p-4 sm:p-5 space-y-4"
             >
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 inline-flex items-center gap-1.5">
-                  <span>{t.chooseTitle}</span>
-                  <YuFAWordmark size="xs" />
-                </h2>
+              <div className="flex items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 inline-flex items-center gap-1.5">
+                    <span>{t.chooseTitle}</span>
+                    <YuFAWordmark size="xs" />
+                  </h2>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {t.activePlan} {plan}
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={onClose}
-                  aria-label="Tutup pemilih mode"
+                  aria-label="Tutup pemilih model"
                   className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-200/60 dark:hover:bg-slate-800/60 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              {/* Two Mode Cards */}
+              {/* Two Model Cards (Levels moved next to Send button in composer) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 {/* Earth 1.0 Card */}
                 <div
@@ -137,7 +180,7 @@ export function ModeLevelSelector({
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') handleChooseMode('earth');
                   }}
-                  className={`yufa-press yufa-liquid-card rounded-2xl p-4 border text-left cursor-pointer space-y-2.5 ${
+                  className={`yufa-tap yufa-liquid-card rounded-2xl p-4 border text-left cursor-pointer space-y-2.5 ${
                     selectedMode === 'earth'
                       ? 'border-blue-600 ring-1 ring-blue-500/20'
                       : 'border-slate-200/80 dark:border-slate-800/80 hover:border-blue-300 dark:hover:border-blue-700'
@@ -151,7 +194,7 @@ export function ModeLevelSelector({
                       <Check className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
                     )}
                   </div>
-                  <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                  <p className="text-xs font-medium text-slate-700 dark:text-slate-300 leading-relaxed">
                     {t.earthSubtitle}
                   </p>
                   <ul className="space-y-1.5 text-xs text-slate-600 dark:text-slate-400">
@@ -174,14 +217,27 @@ export function ModeLevelSelector({
                       handleChooseMode('galaxy');
                     }
                   }}
-                  className={`yufa-press yufa-liquid-card rounded-2xl p-4 border text-left space-y-2.5 ${
+                  className={`relative overflow-hidden yufa-tap yufa-liquid-card rounded-2xl p-4 border text-left space-y-2.5 ${
                     isGalaxyLocked
                       ? 'border-slate-200/80 dark:border-slate-800/80 opacity-90'
                       : selectedMode === 'galaxy'
-                      ? 'border-blue-600 ring-1 ring-blue-500/20 cursor-pointer'
-                      : 'border-slate-200/80 dark:border-slate-800/80 hover:border-blue-300 dark:hover:border-blue-700 cursor-pointer'
+                      ? 'border-indigo-500 dark:border-sky-400/75 ring-1 ring-indigo-500/25 cursor-pointer'
+                      : 'border-slate-200/80 dark:border-slate-800/80 hover:border-indigo-400/70 dark:hover:border-sky-400/60 cursor-pointer'
                   }`}
                 >
+                  {!isGalaxyLocked && selectedMode === 'galaxy' && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-0 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-sky-400 to-transparent opacity-90"
+                    />
+                  )}
+                  {galaxyTapKey > 0 && (
+                    <span
+                      key={`galaxy-card-flash-${galaxyTapKey}`}
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-2xl yufa-power-tap-flash"
+                    />
+                  )}
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                       YuFA {t.galaxyTitleSuffix}
@@ -192,7 +248,7 @@ export function ModeLevelSelector({
                       <Check className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
                     ) : null}
                   </div>
-                  <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                  <p className="text-xs font-medium text-slate-700 dark:text-slate-300 leading-relaxed">
                     {t.galaxySubtitle}
                   </p>
                   <ul className="space-y-1.5 text-xs text-slate-600 dark:text-slate-400">
@@ -209,6 +265,7 @@ export function ModeLevelSelector({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
+                        triggerHaptic(hapticEnabled, 'light');
                         onClose();
                         onOpenUpgrade();
                       }}
@@ -217,74 +274,6 @@ export function ModeLevelSelector({
                       {t.unlockUltra}
                     </button>
                   )}
-                </div>
-              </div>
-
-              {/* 5 Level Selector */}
-              <div className="space-y-2.5 pt-2 border-t border-slate-200/70 dark:border-slate-800/70">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    {t.intelligenceLevel}
-                  </span>
-                  <span className="text-xs text-slate-500 dark:text-slate-400">
-                    {t.activePlan} {plan}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 gap-2">
-                  {AI_LEVELS.map((lvl) => {
-                    const unlocked = canAccessLevel(plan, lvl.id);
-                    const isActive = selectedLevel === lvl.id;
-                    const limit = limits[lvl.id];
-                    const used = usageToday[String(lvl.id) as keyof UsageCounts] ?? 0;
-                    const remaining = limit === null ? null : Math.max(0, limit - used);
-                    const lvlCopy = t.levels[lvl.id];
-
-                    return (
-                      <button
-                        key={lvl.id}
-                        type="button"
-                        onClick={() => handleChooseLevel(lvl.id, lvl.mode)}
-                        className={`yufa-press w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border text-left cursor-pointer ${
-                          !unlocked
-                            ? 'border-slate-200/70 dark:border-slate-800/70 bg-slate-50/60 dark:bg-slate-950/40 opacity-80 hover:opacity-100'
-                            : isActive
-                            ? 'border-blue-600 bg-blue-50/75 dark:bg-blue-950/45'
-                            : 'border-slate-200/70 dark:border-slate-800/70 bg-white/60 dark:bg-slate-950/40 hover:bg-slate-50/80 dark:hover:bg-slate-800/60'
-                        }`}
-                      >
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100">
-                            <span>
-                              {lvl.id}. {lvlCopy.name}
-                            </span>
-                            <span className="text-slate-400 font-normal" aria-hidden="true">
-                              ·
-                            </span>
-                            <span className="text-xs font-normal text-slate-500 dark:text-slate-400">
-                              {lvl.mode === 'galaxy' ? 'Galaxy 1.2' : 'Earth 1.0'}
-                            </span>
-                          </div>
-                          <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                            {lvlCopy.summary}
-                          </p>
-                        </div>
-
-                        <div className="shrink-0 flex items-center gap-2 text-xs">
-                          {unlocked ? (
-                            <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                              {remaining === null ? 'Unlimited' : `${remaining}/${limit}`}
-                            </span>
-                          ) : (
-                            <span className="flex items-center gap-1 text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                              <Lock className="w-3.5 h-3.5" />
-                              <span>{t.unlockAt(lvl.minPlan)}</span>
-                            </span>
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })}
                 </div>
               </div>
             </motion.div>
